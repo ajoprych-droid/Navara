@@ -236,6 +236,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
         <span class="chip" id="liveChip">Not connected</span>
         <button class="primary hidden" id="liveStart" type="button">Connect to my Navara</button>
         <button class="primary hidden" id="phoneBtn" type="button">Connect with Bluetooth</button>
+        <button class="primary hidden" id="liveSendBtn" type="button">Send drive so far to Claude</button>
         <a class="btn primary hidden" id="chromeLink" href="intent://claude.ai/artifact/7FNFmuKW53Vk6cvPjAE5yL#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=https%3A%2F%2Fclaude.ai%2Fartifact%2F7FNFmuKW53Vk6cvPjAE5yL;end" target="_blank" rel="noopener">Open in Chrome for Bluetooth</a>
         <button class="primary hidden" id="installBtn" type="button">Install as Windows app</button>
         <button class="hidden" id="liveStop" type="button">Stop</button>
@@ -1509,7 +1510,7 @@ function onRow(row){
   const engineOn=r.rpm>300;
   let d=live.drive;
   if(!d && engineOn){
-    d=live.drive=newDrive(row.t); d.phone=!!phone.run; startCsv(d); resetLiveChart();
+    d=live.drive=newDrive(row.t); d.phone=!!phone.run; startCsv(d); resetLiveChart(); $("liveSendBtn").classList.toggle("hidden", !!d.sim);
     setChip("Recording drive","on"); setLiveMsg(d.sim?"Playing the example drive at high speed.":"Recording. Just drive; everything saves itself.");
   }
   const lph=estLph(r);
@@ -1560,7 +1561,7 @@ async function notify(body){
 }
 
 async function finishDrive(){
-  const d=live.drive; if(!d) return; live.drive=null;
+  const d=live.drive; if(!d) return; live.drive=null; $("liveSendBtn").classList.add("hidden");
   if(!d.sim) IDB.del("inprogress").catch(()=>{});
   setChip(d.sim?"Test finished":"Engine off","wait");
   for(let i=0;i<50&&d.csvBusy;i++) await new Promise(r=>setTimeout(r,100));
@@ -2092,6 +2093,42 @@ function renderNorms(R, s){
   }
 }
 
+/* ---------- Send the drive so far to Claude, while it keeps recording ---------- */
+async function shareOut(title, text, file){
+  let done=false, fileSent=false;
+  try{ if(navigator.share){ const data={title, text}; if(file && navigator.canShare && navigator.canShare({files:[file]})){ data.files=[file]; fileSent=true; } await navigator.share(data); done=true; } }
+  catch(e){ if(e && e.name==="AbortError") done=true; }
+  if(!done){ try{ await navigator.clipboard.writeText(text); done=true; }catch(e){} }
+  if(file && !fileSent && done) saveToPhone(file);
+  return done;
+}
+async function sendLiveToClaude(btn){
+  const d=live.drive; if(!d || d.sim){ setLiveMsg("Nothing is recording yet. Start the engine first."); return; }
+  const old=btn.textContent; btn.disabled=true; btn.textContent="Getting it ready\u2026";
+  try{
+    const c={t:d.s.t.slice()}; KEYS.forEach(k=>c[k]=d.s[k].slice());
+    const s=finishSeries(c,{},Object.assign({},COLS));
+    const keep={series:state.series, result:state.result, name:state.name, isSample:state.isSample};
+    let R, summary;
+    try{
+      let exp=U.toL100(parseFloat($("expected").value)); if(!(exp>=2&&exp<=40)) exp=8.5;
+      state.series=s; state.isSample=false; state.name="Drive so far"; R=state.result=analyze(s, $("engine").value, exp);
+      summary=tripSummary(); summary.app_findings_detail=R.findings.map(f=>f.title+": "+f.why); summary.by_phase=phaseStats(s, R.lph);
+      summary.drive_status="Still driving: this is the drive so far, and the app is still recording.";
+      summary.full_log="Every reading so far is in the attached CSV file.";
+    } finally { Object.assign(state, keep); }
+    const when=new Date(d.wallStart).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
+    const text="My Navara drive so far (still driving, set off at "+when+"): "+U.dist(R.km)+" "+U.distUnit+(isFinite(R.l100)?" at "+U.econ(R.l100)+" "+U.econUnit:"")+".\n"+
+      "How's the truck doing so far? Look at everything: accelerating, cruising, slowing down, idling, temperatures and turbo, and tell me if anything looks wrong.\n\n"+JSON.stringify(summary);
+    const file=new File([seriesCsv(s,1e9)], "Navara drive so far "+stamp(Date.now())+".csv", {type:"text/csv"});
+    const ok=await shareOut("Navara drive so far", text, file);
+    setLiveMsg(ok ? "Sent. Still recording: just keep driving." : "Couldn't share from this phone. Still recording.");
+  }catch(e){ setLiveMsg("Not enough readings yet to send. Still recording."); }
+  btn.disabled=false; btn.textContent=old;
+}
+// Going to another app (like Claude) and back mustn't end the drive.
+document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible" && live.drive) live.lastEngineWall=Date.now(); });
+
 /* ---------- tabs ---------- */
 function setView(v){
   document.body.dataset.view=v;
@@ -2099,6 +2136,7 @@ function setView(v){
   window.scrollTo(0,0);
 }
 document.querySelectorAll(".tabs button").forEach(b=>b.addEventListener("click",()=>setView(b.dataset.tab)));
+$("liveSendBtn").addEventListener("click",e=>sendLiveToClaude(e.currentTarget));
 
 /* ---------- start ---------- */
 load(makeSample(),"Example drive",true);
