@@ -1385,7 +1385,7 @@ function seriesRef(id){ return db.collection("data/users/"+uid+"/x/series").doc(
 async function snapData(ref){ const sn=await ref.get(); const ex=typeof sn.exists==="function"?sn.exists():sn.exists; return ex? sn.data() : null; }
 async function saveSeries(id, s){
   if(!db||!uid||!id||!s) return false;
-  for(const rows of [3600,1800,900,450]){
+  for(const rows of [1000000,3600,1800,900]){
     try{ await seriesRef(id).set({csv:seriesCsv(s,rows), rows}); await db.collection("data/users/"+uid).doc(id).update({cloud:true}); return true; }catch(e){}
   }
   return false;
@@ -1549,6 +1549,8 @@ async function flushCsv(d){
 }
 setInterval(()=>flushCsv(live.drive),5000);
 setInterval(()=>{ if(live.drive && !live.drive.sim && Date.now()-live.lastEngineWall>45000) finishDrive(); },5000);
+// Save the drive so far every minute, so a long drive survives the phone closing the page.
+setInterval(()=>{ const d=live.drive; if(!d || d.sim || d.s.t.length<10) return; IDB.put("inprogress",{wallStart:d.wallStart, at:Date.now(), csv:seriesCsv(d.s,1e9)}).catch(()=>{}); },60000);
 
 async function notify(body){
   try{
@@ -1559,6 +1561,7 @@ async function notify(body){
 
 async function finishDrive(){
   const d=live.drive; if(!d) return; live.drive=null;
+  if(!d.sim) IDB.del("inprogress").catch(()=>{});
   setChip(d.sim?"Test finished":"Engine off","wait");
   for(let i=0;i<50&&d.csvBusy;i++) await new Promise(r=>setTimeout(r,100));
   await flushCsv(d);
@@ -1937,6 +1940,12 @@ async function initDesktop(){
   else initPhone();
 }
 
+/* ---------- big storage on this phone (IndexedDB) for long drives ---------- */
+const IDB=(()=>{ let p=null;
+  const open=()=>p||(p=new Promise((res,rej)=>{ const r=indexedDB.open("navara",1); r.onupgradeneeded=()=>r.result.createObjectStore("kv"); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }));
+  const tx=(mode,fn)=>open().then(db=>new Promise((res,rej)=>{ const t=db.transaction("kv",mode); const rq=fn(t.objectStore("kv")); t.oncomplete=()=>res(rq?rq.result:undefined); t.onerror=()=>rej(t.error); t.onabort=()=>rej(t.error); }));
+  return { get:k=>tx("readonly",st=>st.get(k)), put:(k,v)=>tx("readwrite",st=>st.put(v,k)), del:k=>tx("readwrite",st=>st.delete(k)) };
+})();
 /* ---------- storage on this phone (stands in for the Claude account storage) ---------- */
 function localDB(){
   const KEY="nfc-db"; let all={};
@@ -1950,7 +1959,13 @@ function localDB(){
     subs.forEach(f=>{ try{ f(); }catch(x){} });
   }
   const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
-  function docRef(p,id){ return { id,
+  function docRef(p,id){
+    if(/\/x\/series$/.test(p)){ const k=p+"/"+id; return { id,   // drive readings live in IndexedDB: room for hours of driving
+      async get(){ const d=await IDB.get(k); return { exists:!!d, data:()=>d }; },
+      async set(v){ await IDB.put(k, copy(v)); },
+      async update(v){ const d=await IDB.get(k); if(!d) throw new Error("missing"); await IDB.put(k, Object.assign(d, copy(v))); },
+      async delete(){ await IDB.del(k); } }; }
+    return { id,
     async get(){ const d=col(p)[id]; return { exists:!!d, data:()=>d?copy(d):undefined }; },
     async set(v){ const prev=col(p)[id]; col(p)[id]=copy(v); commit(p,id,prev); },
     async update(v){ const prev=col(p)[id]; if(!prev) throw new Error("missing"); col(p)[id]=Object.assign(copy(prev),copy(v)); commit(p,id,prev); },
@@ -2097,6 +2112,17 @@ resetLiveChart();
     db=localDB(); uid="phone";
     histUnsub=db.collection("data/users/"+uid).orderBy("savedAt","desc").limit(200).onSnapshot(snap=>{ history=snap.docs.map(d=>Object.assign({id:d.id},d.data())); renderHistory(); });
     $("histNote").textContent="Drives you record are saved on this phone.";
+    // a drive that was cut off (page closed or phone restarted) is saved to the Archive now
+    IDB.get("inprogress").then(async cp=>{
+      if(!cp || !cp.csv) return;
+      try{ const s=toSeries(cp.csv);
+        if(s.t.length>=20){ load(s,"Drive "+stamp(cp.wallStart),false);
+          const id=await saveTrip({source:"phone", recovered:true, savedAt:cp.at, date:stamp(cp.at)});
+          if(id) await saveSeries(id,s);
+          setStatus("A drive that was cut off part-way has been saved to your Archive, up to "+stamp(cp.at)+"."); }
+      }catch(e){}
+      IDB.del("inprogress").catch(()=>{});
+    }).catch(()=>{});
     initPhone(); updateSaveBtn(); return;
   }
   initDesktop();
