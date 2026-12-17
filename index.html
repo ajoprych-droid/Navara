@@ -1,0 +1,2003 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Navara Fuel Coach</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#172029">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="claude:search" content="A fuel economy coach for a Nissan Navara pickup that reads live engine data from an OBD2 reader. It shows live dials that turn red, amber or green, analyses each drive with charts and plain-English findings, and keeps an archive of journeys by date. Also known as a trip computer, fuel logger or OBD2 dashboard.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* layout: dash-style header with trip readouts, a "coach" panel of plain-English findings, then charts in a two-column grid */
+  --bg:#eef1f4;
+  --panel:#ffffff;
+  --ink:#18212b;
+  --muted:#5a6774;
+  --line:#d5dbe2;
+  --accent:#c9711c;
+  --accent-ink:#ffffff;
+  --blue:#2f6db5;
+  --good:#2b8553;
+  --warn:#b07a00;
+  --bad:#c2412d;
+  --display:"Barlow Condensed","Arial Narrow",Arial,sans-serif;
+  --body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0f1418;--panel:#172029;--ink:#e6ebf0;--muted:#98a5b2;--line:#2a3541;
+    --accent:#f0a04b;--accent-ink:#1b1206;--blue:#72a9ea;--good:#5cc08a;--warn:#e6b53c;--bad:#ef6b56;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0f1418;--panel:#172029;--ink:#e6ebf0;--muted:#98a5b2;--line:#2a3541;
+  --accent:#f0a04b;--accent-ink:#1b1206;--blue:#72a9ea;--good:#5cc08a;--warn:#e6b53c;--bad:#ef6b56;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 var(--body)}
+.wrap{max-width:1180px;margin:0 auto;padding:24px 16px 64px;display:grid;gap:20px}
+h1,h2,h3{font-family:var(--display);font-weight:600;letter-spacing:.01em;margin:0;text-wrap:balance}
+h1{font-size:2.4rem;line-height:1.05}
+h2{font-size:1.55rem}
+h3{font-size:1.15rem}
+p{margin:0}
+.muted{color:var(--muted)}
+.small{font-size:.875rem}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px}
+.top{display:flex;flex-wrap:wrap;gap:16px;align-items:end;justify-content:space-between}
+.top .lead{max-width:62ch}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+button,.btn{font:600 .95rem var(--body);border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:9px 14px;cursor:pointer}
+button.primary,.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+button:hover,.btn:hover{filter:brightness(1.06)}
+button:focus-visible,.btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+button[disabled]{opacity:.55;cursor:not-allowed}
+input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+label.field{display:grid;gap:4px;font-size:.85rem;color:var(--muted)}
+select,input[type=number],input[type=text],textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+input[type=number]{width:7.5em}
+.drop{border:2px dashed var(--line);border-radius:10px;padding:18px;display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between}
+.drop.over{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent)}
+.status{font-size:.9rem}
+.status.err{color:var(--bad)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:grid;gap:2px}
+.tile .k{font-size:.8rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.tile .v{font-family:var(--display);font-size:2.1rem;font-weight:600;line-height:1.1;font-variant-numeric:tabular-nums}
+.tile .v small{font-size:1rem;color:var(--muted);font-weight:500;margin-left:3px}
+.tile .s{font-size:.82rem;color:var(--muted)}
+.tile.hero{border-color:var(--accent);box-shadow:inset 4px 0 0 var(--accent)}
+.pill{display:inline-block;font-size:.75rem;font-weight:600;border-radius:999px;padding:1px 9px;border:1px solid currentColor}
+.pill.good{color:var(--good)}.pill.warn{color:var(--warn)}.pill.bad{color:var(--bad)}.pill.info{color:var(--blue)}
+.coach{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:20px}
+@media (max-width:860px){.coach{grid-template-columns:1fr}}
+.findings{display:grid;gap:10px;margin-top:12px}
+.finding{border:1px solid var(--line);border-left:5px solid var(--blue);border-radius:8px;padding:11px 13px;display:grid;gap:4px}
+.finding.bad{border-left-color:var(--bad)}.finding.warn{border-left-color:var(--warn)}.finding.good{border-left-color:var(--good)}
+.finding .head{display:flex;gap:8px;align-items:baseline;justify-content:space-between;flex-wrap:wrap}
+.finding .head strong{font-size:1rem}
+.finding .cost{font-family:var(--mono);font-size:.82rem;color:var(--muted);white-space:nowrap}
+.finding .tip{font-size:.9rem}
+.finding .tip b{color:var(--accent)}
+.ask{display:grid;gap:10px;align-content:start}
+.ask textarea{width:100%;min-height:64px;resize:vertical}
+.answer{white-space:pre-wrap;font-size:.95rem;line-height:1.55;border-top:1px solid var(--line);padding-top:10px;max-height:520px;overflow:auto}
+.answer:empty{display:none}
+.charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.charts .wide{grid-column:1/-1}
+@media (max-width:860px){.charts{grid-template-columns:1fr}}
+.chartbox{position:relative;height:260px;margin-top:10px}
+.wide .chartbox{height:300px}
+.legendnote{font-size:.82rem;color:var(--muted);margin-top:6px}
+table{border-collapse:collapse;width:100%;font-size:.9rem;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}
+th{font-weight:600;color:var(--muted);font-size:.8rem;text-transform:uppercase;letter-spacing:.05em}
+td.num,th.num{text-align:right}
+.tablewrap{overflow-x:auto}
+.howto{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-top:10px}
+.howto ol{margin:6px 0 0;padding-left:20px;display:grid;gap:4px;font-size:.92rem}
+.sample-flag{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--ink);border-radius:8px;padding:8px 12px;font-size:.9rem}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.hidden{display:none !important}
+.fields{font-size:.85rem}
+.fields span{display:inline-block;margin:2px 6px 2px 0;padding:1px 8px;border-radius:6px;background:var(--bg);border:1px solid var(--line)}
+.fields span.miss{opacity:.55;text-decoration:line-through}
+.live{display:grid;gap:14px;border-color:var(--accent)}
+.live .bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+.chip{display:inline-flex;align-items:center;gap:8px;font-size:.88rem;font-weight:600;padding:4px 12px;border-radius:999px;border:1px solid var(--line);background:var(--bg);white-space:nowrap}
+.chip::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--muted)}
+.chip.on::before{background:var(--good)}.chip.wait::before{background:var(--warn)}.chip.off::before{background:var(--bad)}
+.gauges{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px}
+.gauges .tile .v{font-size:2.7rem}
+.permbox{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;border:2px solid var(--warn);border-radius:12px;background:color-mix(in srgb,var(--warn) 12%,transparent)}
+.permbox.hidden{display:none}
+button.big{font-size:1.1rem;padding:12px 22px}
+.gauges .tile.shift{border-color:var(--warn);box-shadow:0 0 0 2px var(--warn) inset}
+.gauges .tile.shift #gShift{color:var(--warn);font-weight:700}
+canvas{max-width:100%}
+.coach:has(.ask.hidden){grid-template-columns:1fr}
+.routebox{position:relative;height:340px;margin-top:10px}
+.routebox canvas{display:block;width:100%;height:100%}
+/* Tabs: Drive / Archive */
+.tabs{display:flex;gap:6px;position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--panel);border-top:1px solid var(--line);padding:6px 10px calc(6px + env(safe-area-inset-bottom));box-shadow:0 -4px 14px rgba(0,0,0,.08)}
+.tabs button{flex:1;max-width:240px;margin:0 auto;display:grid;justify-items:center;align-content:center;gap:2px;border:0;border-radius:10px;background:transparent;color:var(--muted);font:600 .95rem var(--body);padding:6px 4px;min-height:58px}
+.tabs button svg{width:26px;height:26px}
+.tabs button.on{color:var(--accent);background:color-mix(in srgb,var(--accent) 13%,transparent)}
+.wrap{padding-bottom:110px !important}
+body[data-view="main"] .wrap > :not(.top):not(.tabs):not(#live){display:none !important}
+body[data-view="trips"] .wrap > :is(.top,#live,#archive){display:none !important}
+body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !important}
+.tripcards{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+.trip{border:1px solid var(--line);border-left:6px solid var(--blue);border-radius:10px;padding:14px;display:grid;gap:8px;background:var(--panel)}
+.trip.good{border-left-color:var(--good)}.trip.thirsty{border-left-color:var(--bad)}
+.trip .date{font-family:var(--display);font-size:2.1rem;font-weight:700;line-height:1.05}
+.trip .time{font-size:1.05rem;color:var(--muted)}
+.trip input.note{width:100%;font-size:1.05rem}
+.trip .stats{display:flex;flex-wrap:wrap;gap:4px 18px;color:var(--muted)}
+.trip .stats b{font-family:var(--display);font-size:1.6rem;color:var(--ink);font-weight:600}
+@media (max-width:600px){.tripcards{grid-template-columns:1fr}.trip .date{font-size:1.9rem}}
+/* Phone screens */
+@media (max-width:600px){
+  html,body{overflow-x:hidden}
+  .wrap{padding:14px 10px 48px;gap:14px}
+  h1{font-size:1.9rem}
+  h2{font-size:1.3rem}
+  .panel{padding:14px}
+  .top{display:grid;align-items:start}
+  .controls{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%}
+  .controls label.field{display:block}
+  .controls select,.controls input{width:100%;display:block;margin-top:4px}
+  .tiles{grid-template-columns:1fr 1fr;gap:8px}
+  .tiles .tile.hero{grid-column:1/-1}
+  .tile{padding:10px 12px}
+  .tile .v{font-size:1.7rem}
+  .gauges{grid-template-columns:1fr 1fr;gap:8px}
+  .gauges .tile .v{font-size:2rem}
+  .gauges .tile.hero{grid-column:1/-1}
+  .live .bar .row{width:100%}
+  .live .bar .row button{flex:1 1 auto}
+  .drop{display:grid}
+  .drop .row>*{flex:1 1 auto;text-align:center}
+  .permbox button.big{width:100%}
+  #calib .row>*{flex:1 1 100%}
+  #calib input{width:100%}
+  button,.btn{min-height:44px}
+  .chartbox{height:220px}
+  .wide .chartbox{height:240px}
+  .finding .cost{white-space:normal}
+  table{font-size:.82rem}
+  th,td{padding:6px 5px}
+}
+@media (prefers-reduced-motion: reduce){*{transition:none !important;animation:none !important}}
+</style>
+</head>
+<body data-view="main">
+<main class="wrap">
+
+  <header class="top">
+    <div class="lead">
+      <h1>Navara Fuel Coach</h1>
+      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · opens in Chrome so Bluetooth works</p>
+      <p class="muted">Load a drive recorded with your OBD2 reader. You get charts of what the engine was doing, and plain-English reasons for where the fuel went.</p>
+    </div>
+    <div class="controls">
+      <label class="field" for="engine">Engine
+        <select id="engine">
+          <option value="diesel" selected>Diesel (2.3 / 2.5 dCi)</option>
+          <option value="petrol">Petrol</option>
+        </select>
+      </label>
+      <label class="field" for="gearbox">Gearbox
+        <select id="gearbox">
+          <option value="manual" selected>Manual (6-speed)</option>
+          <option value="auto">Automatic</option>
+        </select>
+      </label>
+      <label class="field" for="units">Units
+        <select id="units">
+          <option value="uk" selected>UK (mpg, mph, miles)</option>
+          <option value="metric">Metric (L/100 km, km/h)</option>
+        </select>
+      </label>
+      <label class="field" for="expected">Should get (<span class="u-econ">mpg</span>)
+        <input id="expected" type="number" min="3" max="80" step="0.1" value="33.2">
+      </label>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-tab="main" class="on" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>Home</button>
+    <button type="button" role="tab" data-tab="archive" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/></svg>Archive</button>
+    <button type="button" role="tab" data-tab="trips" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20h18M6 17v-6M11 17V6M16 17v-9"/></svg>Trips</button>
+  </nav>
+
+  <section class="panel live" id="live">
+    <div class="bar">
+      <div style="display:grid;gap:2px;max-width:62ch">
+        <h2>Live from your Navara</h2>
+        <span class="muted small" id="liveMsg" aria-live="polite">Checking for the reader app…</span>
+      </div>
+      <div class="row">
+        <span class="chip" id="liveChip">Not connected</span>
+        <button class="primary hidden" id="liveStart" type="button">Connect to my Navara</button>
+        <button class="primary hidden" id="phoneBtn" type="button">Connect with Bluetooth</button>
+        <a class="btn primary hidden" id="chromeLink" href="intent://claude.ai/artifact/7FNFmuKW53Vk6cvPjAE5yL#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=https%3A%2F%2Fclaude.ai%2Fartifact%2F7FNFmuKW53Vk6cvPjAE5yL;end" target="_blank" rel="noopener">Open in Chrome for Bluetooth</a>
+        <button class="primary hidden" id="installBtn" type="button">Install as Windows app</button>
+        <button class="hidden" id="liveStop" type="button">Stop</button>
+        <button class="hidden" id="changeReader" type="button">Change reader</button>
+        <button class="hidden" id="probeBtn" type="button">Look for dash data</button>
+        <button id="simBtn" type="button">Test without the car</button>
+      </div>
+    </div>
+    <div id="permBox" class="permbox hidden" role="alert">
+      <div style="display:grid;gap:4px">
+        <strong>Ready to connect to your Navara</strong>
+        <span class="small" id="permMsg">Press Connect. Claude then asks once if the app may use the reader: choose Allow. After that it connects by itself every time.</span>
+      </div>
+      <button class="primary big" id="permBtn" type="button">Connect to my Navara</button>
+    </div>
+    <div id="pickBox" class="hidden" style="display:grid;gap:10px">
+      <h3>Choose your OBD2 reader</h3>
+      <p class="muted small">Plug the reader into the Navara and turn the key on, with this laptop in or next to the car. Then pick your reader below. You only need to do this once.</p>
+      <div id="pickList" class="row"></div>
+      <div class="row"><button id="rescanBtn" type="button">Search again</button><span class="muted small" id="pickNote"></span></div>
+    </div>
+    <div class="gauges">
+      <div class="tile"><span class="k">Speed</span><span class="v"><span id="gSpeed">–</span><small class="u-spd">mph</small></span></div>
+      <div class="tile"><span class="k">Engine revs</span><span class="v"><span id="gRpm">–</span><small>rpm</small></span></div>
+      <div class="tile" id="gearTile"><span class="k">Gear</span><span class="v"><span id="gGear">–</span><small id="gShift"></small></span></div>
+      <div class="tile"><span class="k">Engine temp</span><span class="v"><span id="gTemp">–</span><small>°C</small></span></div>
+      <div class="tile" id="warmTile"><span class="k" id="gWarmK">Warm-up</span><span class="v"><span id="gWarm">–</span><small id="gWarmU"></small></span></div>
+      <div class="tile"><span class="k">Fuel right now</span><span class="v"><span id="gFuel">–</span><small>L/h</small></span></div>
+      <div class="tile"><span class="k">This drive</span><span class="v"><span id="gKm">–</span><small class="u-dist">miles</small></span></div>
+      <div class="tile"><span class="k">Turbo boost</span><span class="v"><span id="gBoost">–</span><small>bar</small></span></div>
+      <div class="tile"><span class="k">Air going in</span><span class="v"><span id="gIntake">–</span><small>°C</small></span></div>
+      <div class="tile hero"><span class="k">This drive</span><span class="v"><span id="gAvg">–</span><small class="u-econ">mpg</small></span></div>
+    </div>
+    <p class="small" id="healthLine"><span class="muted">Engine health (check engine light and fault codes) shows here once the reader connects.</span></p>
+    <div class="chartbox"><canvas id="cLive" aria-label="Live speed and fuel flow"></canvas></div>
+    <p class="legendnote">Recording starts when the engine starts. About 45 seconds after you switch the engine off, the drive is saved, analysed and explained below, and you get a notification.</p>
+  </section>
+
+  <section class="panel drop" id="drop">
+    <div style="display:grid;gap:4px">
+      <h2>Load a drive</h2>
+      <p class="muted small">Drop a CSV log file here, or choose one. Works with exports from Car Scanner, Torque Pro, OBD Fusion and most ELM327 apps.</p>
+      <p class="status" id="status" aria-live="polite"></p>
+    </div>
+    <div class="row">
+      <label class="btn primary" for="file">Choose log file</label>
+      <input id="file" type="file" accept=".csv,.txt,text/csv,text/plain">
+      <button id="sampleBtn" type="button">Show the example drive</button>
+    </div>
+  </section>
+
+  <div id="sampleFlag" class="sample-flag">You are looking at a made-up example drive, so you can see how the app works. Load your own log file to see your Navara's real data.</div>
+
+  <section class="tiles" id="tiles" aria-label="Trip summary"></section>
+
+  <section class="panel" id="calib" style="display:grid;gap:8px">
+    <h3>Match your dash</h3>
+    <p class="muted small">Your Navara doesn't share its own fuel figure, so the app works it out. After a drive, reset your dash's trip average at the start, then type what it shows at the end. The app learns from it and gets closer to your dash each time.</p>
+    <div class="row">
+      <label class="field" for="dashL100">Dash showed for this drive (<span class="u-econ">mpg</span>)
+        <input id="dashL100" type="number" min="3" max="80" step="0.1" placeholder="e.g. 28.5">
+      </label>
+      <button class="primary" id="calBtn" type="button" style="align-self:end">Match my dash</button>
+      <button id="calReset" type="button" style="align-self:end">Reset</button>
+    </div>
+    <p class="small" id="calNote"></p>
+  </section>
+
+  <section class="coach">
+    <div class="panel">
+      <div class="row" style="justify-content:space-between">
+        <h2>What's happening</h2>
+        <div class="row"><span class="muted small" id="saveHint"></span><button id="saveBtn" type="button" disabled>Save to archive</button></div>
+      </div>
+      <p class="muted small">Findings worked out from your data. "Extra fuel" is an estimate of what this habit cost on this drive.</p>
+      <div class="findings" id="findings"></div>
+    </div>
+    <div class="panel ask">
+      <h2>Ask Claude about this drive</h2>
+      <p class="muted small">Claude reads the trip numbers above (not your location) and explains them in plain words.</p>
+      <div class="row">
+        <button class="primary" id="explainBtn" type="button">Explain my fuel use</button>
+      </div>
+      <label class="field" for="question">Or ask your own question
+        <textarea id="question" placeholder="e.g. Is my engine warming up properly? Why is town driving so thirsty?"></textarea>
+      </label>
+      <div class="row"><button id="askBtn" type="button">Ask</button><span class="muted small" id="askState"></span></div>
+      <div class="answer" id="answer" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <section class="charts">
+    <div class="panel wide">
+      <h3>Speed and engine revs</h3>
+      <div class="chartbox"><canvas id="cSpeed" aria-label="Speed and RPM over time"></canvas></div>
+    </div>
+    <div class="panel wide">
+      <h3>Fuel being used right now (litres per hour)</h3>
+      <div class="chartbox"><canvas id="cFuel" aria-label="Fuel flow over time"></canvas></div>
+      <p class="legendnote" id="fuelNote"></p>
+    </div>
+    <div class="panel">
+      <h3>Where the fuel went</h3>
+      <div class="chartbox"><canvas id="cWhere" aria-label="Fuel used by driving situation"></canvas></div>
+    </div>
+    <div class="panel">
+      <h3>Fuel economy at each speed</h3>
+      <div class="chartbox"><canvas id="cBands" aria-label="Fuel economy by speed range"></canvas></div>
+    </div>
+    <div class="panel" id="gearPanel">
+      <h3>Time in each gear</h3>
+      <div class="chartbox"><canvas id="cGears" aria-label="Minutes spent in each gear"></canvas></div>
+      <p class="legendnote" id="gearNote"></p>
+    </div>
+    <div class="panel">
+      <h3>Engine temperature</h3>
+      <div class="chartbox"><canvas id="cTemp" aria-label="Coolant temperature over time"></canvas></div>
+      <p class="legendnote" id="tempNote">A diesel is fully warm at about 85–90 °C. It uses more fuel until it gets there.</p>
+    </div>
+    <div class="panel">
+      <h3>Engine effort (load %)</h3>
+      <div class="chartbox"><canvas id="cLoad" aria-label="Engine load over time"></canvas></div>
+      <p class="legendnote">How hard the engine is working. High load at steady speed can mean weight, towing, low tyres or wind drag.</p>
+    </div>
+    <div class="panel wide hidden" id="hillPanel">
+      <h3>Hills on this drive</h3>
+      <p id="hillSum" style="font-weight:600"></p>
+      <div class="chartbox"><canvas id="cHill" aria-label="Height compared with the start, along the drive"></canvas></div>
+      <p class="legendnote" id="hillNote"></p>
+    </div>
+    <div class="panel wide hidden" id="routePanel">
+      <div class="row" style="justify-content:space-between"><h3>Your route</h3><a class="btn primary" id="gmaps" href="https://www.google.com/maps" target="_blank" rel="noopener">Open on Google Maps</a></div>
+      <div class="routebox"><canvas id="cRoute" aria-label="Shape of the route, coloured by height"></canvas></div>
+      <p class="legendnote">The line is your route, coloured by height: blue is the lowest part, orange the highest. The green dot is where you set off and the red dot where you finished. Press Open on Google Maps to see it on a street map.</p>
+    </div>
+    <div class="panel wide">
+      <h3>Turbo and fuel injection</h3>
+      <div class="chartbox"><canvas id="cTurbo" aria-label="Turbo boost, intake air temperature and fuel rail pressure over time"></canvas></div>
+      <p class="legendnote" id="turboNote">Turbo boost is extra air pressure pushed into the engine when you accelerate. Fuel rail pressure is how hard the diesel is squirted into the engine.</p>
+    </div>
+  </section>
+
+  <section class="panel" id="archive" style="display:grid;gap:12px">
+    <h2>Archive of your drives</h2>
+    <p class="muted small" id="histNote">Saved trips let you see whether your fuel use is getting better or worse.</p>
+    <div class="chartbox" id="histChartBox"><canvas id="cHist" aria-label="Fuel economy of saved trips"></canvas></div>
+    <p class="muted small">Type what each journey was in the box under its date, so you know what you were doing on that day. Green means better than your target, red means worse.</p>
+    <div class="tripcards" id="tripCards"></div>
+  </section>
+
+  <section class="panel">
+    <h2>How to get a log file from your reader</h2>
+    <p class="muted small">Your OBD2 reader plugs in under the dash, by the driver's knees. A phone app records the data while you drive and saves it as a CSV file.</p>
+    <div class="howto">
+      <div>
+        <h3>Car Scanner (iPhone or Android)</h3>
+        <ol>
+          <li>Connect the app to your reader and start the engine.</li>
+          <li>Open <b>Dashboard</b> or <b>Sensors</b> and tap <b>Start recording</b>.</li>
+          <li>Drive normally, then stop recording.</li>
+          <li>Go to <b>Recordings</b>, open the trip and choose <b>Export → CSV</b>.</li>
+          <li>Send the file to your computer and load it here.</li>
+        </ol>
+      </div>
+      <div>
+        <h3>Torque Pro (Android)</h3>
+        <ol>
+          <li>In <b>Settings → Data Logging</b>, tick Speed, Engine RPM, Coolant temp, Engine load, Throttle and Fuel flow (or MAF).</li>
+          <li>Turn on <b>Log when Torque starts</b>.</li>
+          <li>Drive, then find the CSV in the <b>torqueLogs</b> folder on the phone.</li>
+          <li>Load that file here.</li>
+        </ol>
+      </div>
+      <div>
+        <h3>Which readings matter most</h3>
+        <ol>
+          <li><b>Speed</b> and <b>Engine RPM</b> are needed.</li>
+          <li><b>Fuel rate</b> gives the most accurate fuel numbers. If your Navara does not report it, <b>MAF</b> plus <b>Engine load</b> lets the app estimate it.</li>
+          <li><b>Coolant temperature</b>, <b>Throttle</b> and <b>Engine load</b> make the findings smarter.</li>
+          <li>Record at 1 reading per second or faster.</li>
+        </ol>
+      </div>
+    </div>
+    <p class="fields" id="fieldsFound" style="margin-top:12px"></p>
+  </section>
+
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+(function(){
+"use strict";
+
+/* ---------- helpers ---------- */
+const $ = id => document.getElementById(id);
+const fmt = (n, d=1) => (n==null || !isFinite(n)) ? "–" : n.toLocaleString(undefined,{minimumFractionDigits:d,maximumFractionDigits:d});
+const clamp = (x,a,b)=>Math.max(a,Math.min(b,x));
+/* Units: everything is worked out in metric inside, and shown in the viewer's choice. UK = imperial mpg, mph, miles. */
+const MPG_K=282.481, MI=0.621371;
+const U={
+  get uk(){ const e=document.getElementById("units"); return !e || e.value!=="metric"; },
+  econNum(l100){ return (!isFinite(l100)||l100<=0)?NaN:(this.uk?MPG_K/l100:l100); },
+  econ(l100,d=1){ return fmt(this.econNum(l100),d); },
+  get econUnit(){ return this.uk?"mpg":"L/100 km"; },
+  toL100(v){ return this.uk?MPG_K/v:v; },
+  distNum(km){ return this.uk?km*MI:km; },
+  dist(km,d=1){ return fmt(this.distNum(km),d); },
+  get distUnit(){ return this.uk?"miles":"km"; },
+  spdNum(kmh){ return this.uk?kmh*MI:kmh; },
+  spd(kmh,d=0){ return fmt(this.spdNum(kmh),d); },
+  get spdUnit(){ return this.uk?"mph":"km/h"; },
+  spdTxt(kmh){ return Math.round(this.spdNum(kmh))+" "+this.spdUnit; },
+  // how much worse than expected, in the shown unit (positive = worse)
+  worse(l100, expL100){ return this.uk ? (MPG_K/expL100 - MPG_K/l100) : (l100-expL100); }
+};
+function applyUnitLabels(){
+  document.querySelectorAll(".u-econ").forEach(e=>e.textContent=U.econUnit);
+  document.querySelectorAll(".u-dist").forEach(e=>e.textContent=U.distUnit);
+  document.querySelectorAll(".u-spd").forEach(e=>e.textContent=U.spdUnit);
+}
+function css(name){ return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+function el(tag, cls, text){ const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; }
+function mins(sec){ if(!isFinite(sec)) return "–"; const m=Math.floor(sec/60), s=Math.round(sec%60); return m+" min"+(m<5&&s? " "+s+" s":""); }
+
+/* ---------- CSV parsing ---------- */
+function parseCSV(text){
+  text = text.replace(/^﻿/,"");
+  const first = text.split(/\r?\n/,1)[0] || "";
+  let d=",", best=0;
+  for(const c of [",",";","\t","|"]){ const n=first.split(c).length; if(n>best){best=n; d=c;} }
+  const rows=[]; let row=[], f="", q=false;
+  for(let i=0;i<text.length;i++){
+    const ch=text[i];
+    if(q){ if(ch==='"'){ if(text[i+1]==='"'){f+='"';i++;} else q=false; } else f+=ch; }
+    else if(ch==='"') q=true;
+    else if(ch===d){ row.push(f); f=""; }
+    else if(ch==="\n"||ch==="\r"){ if(ch==="\r"&&text[i+1]==="\n") i++; row.push(f); f=""; if(row.some(x=>x.trim()!=="")) rows.push(row); row=[]; }
+    else f+=ch;
+  }
+  row.push(f); if(row.some(x=>x.trim()!=="")) rows.push(row);
+  return {rows, delim:d};
+}
+function num(s){
+  if(s==null) return NaN;
+  s=String(s).trim().replace(/\s/g,"");
+  if(/^-?\d+,\d+$/.test(s)) s=s.replace(",",".");
+  const v=parseFloat(s); return isFinite(v)?v:NaN;
+}
+function timeOf(s){
+  if(s==null) return NaN;
+  const str=String(s).trim();
+  const m=str.match(/(\d{1,2}):(\d{2}):(\d{2}(?:[.,]\d+)?)/);
+  if(m) return (+m[1])*3600+(+m[2])*60+parseFloat(m[3].replace(",","."));
+  const v=num(str);
+  if(isFinite(v)) return v>1e11 ? v/1000 : v;
+  const p=Date.parse(str); return isFinite(p)?p/1000:NaN;
+}
+
+const KEYS=["speed","rpm","coolant","load","throttle","maf","fuel","map","intake","rail","lambda","baro","lat","lon","alt"];
+const DIG={lat:6,lon:6};
+const COLS={speed:"Speed (km/h)",rpm:"Engine RPM",coolant:"Coolant (C)",load:"Engine load (%)",throttle:"Throttle (%)",maf:"MAF (g/s)",fuel:"Fuel rate (L/h)",map:"Manifold pressure MAP (kPa)",intake:"Intake air temp (C)",rail:"Fuel rail pressure (MPa)",lambda:"Lambda",baro:"Barometric pressure (kPa)",lat:"Latitude",lon:"Longitude",alt:"Altitude (m)"};
+function emptySeries(){ const o={t:[]}; KEYS.forEach(k=>o[k]=[]); return o; }
+const MATCH = {
+  baro:    h => /baro|atmospheric/i.test(h),
+  lat:     h => /^(gps\s*)?lat(itude)?\b/i.test(h),
+  lon:     h => /^(gps\s*)?(lon|lng)(gitude)?\b/i.test(h),
+  alt:     h => /altitude|elevation/i.test(h),
+  map:     h => /\bmap\b|manifold\s*(absolute\s*)?press|boost/i.test(h),
+  intake:  h => /intake\s*(air)?\s*temp|\biat\b/i.test(h),
+  rail:    h => /rail|injection\s*press/i.test(h),
+  lambda:  h => /lambda|equivalence|air.?fuel\s*ratio|\bafr\b/i.test(h),
+  time:    h => /^(time|timestamp|seconds|sec|device\s*time|gps\s*time|elapsed|time\s*\(s(ec)?\)|t)$/i.test(h) || /^(device time|time \(|seconds)/i.test(h),
+  speed:   h => /speed|velocity|km\/h|kph|mph/i.test(h) && !/engine|rpm|fan|gps|wind/i.test(h),
+  gpsSpeed:h => /gps.*speed|speed.*gps/i.test(h),
+  rpm:     h => /rpm|engine\s*speed|revs/i.test(h),
+  coolant: h => /coolant|engine\s*temp|\bect\b/i.test(h),
+  load:    h => /load/i.test(h) && !/absolute/i.test(h),
+  loadAbs: h => /load/i.test(h),
+  throttle:h => /throttle|accelerator|pedal/i.test(h),
+  maf:     h => /\bmaf\b|mass\s*air/i.test(h),
+  fuel:    h => (/fuel\s*(flow|rate)|engine\s*fuel\s*rate|l\/h(r|our)?\b|\blph\b|litres?\s*per\s*hour|gal\/h/i.test(h)) && !/100|\bkm\b|mpg|trim|pressure|level|tank|cost|average|avg/i.test(h)
+};
+
+function findCol(headers, key, alt){
+  let i = headers.findIndex(h=>MATCH[key](h));
+  if(i<0 && alt) i = headers.findIndex(h=>MATCH[alt](h));
+  return i;
+}
+
+function toSeries(text){
+  const {rows} = parseCSV(text);
+  if(rows.length<3) throw new Error("That file has too few rows to be a drive log.");
+  let hi = rows.findIndex(r=>r.filter(c=>/[a-z]/i.test(c)).length>=2);
+  if(hi<0) hi=0;
+  const headers = rows[hi].map(h=>h.trim());
+  const data = rows.slice(hi+1);
+  const lower = headers.map(h=>h.toLowerCase());
+
+  // Long format (Car Scanner style): one row per reading, columns like SECONDS;PID;VALUE;UNITS
+  const pidI = lower.findIndex(h=>/^(pid|name|sensor|parameter)$/.test(h));
+  const valI = lower.findIndex(h=>/^value$/.test(h));
+  if(pidI>=0 && valI>=0){
+    const tI = lower.findIndex(h=>/^(seconds|time|timestamp|sec)$/.test(h));
+    const unitI = lower.findIndex(h=>/^units?$/.test(h));
+    const names = {};
+    for(const r of data){ const n=(r[pidI]||"").trim(); if(n && !(n in names)) names[n]=(unitI>=0?(r[unitI]||""):""); }
+    const nameList = Object.keys(names);
+    const pick = (key,alt)=>{ let n=nameList.find(x=>MATCH[key](x)); if(!n&&alt) n=nameList.find(x=>MATCH[alt](x)); return n; };
+    const map = {speed:pick("speed","gpsSpeed"), rpm:pick("rpm"), coolant:pick("coolant"), load:pick("load","loadAbs"), throttle:pick("throttle"), maf:pick("maf"), fuel:pick("fuel"), map:pick("map"), intake:pick("intake"), rail:pick("rail"), lambda:pick("lambda"), baro:pick("baro"), lat:pick("lat"), lon:pick("lon"), alt:pick("alt")};
+    const byT = new Map();
+    data.forEach((r,idx)=>{
+      let t = tI>=0 ? timeOf(r[tI]) : idx; if(!isFinite(t)) return;
+      t = Math.round(t);
+      const n=(r[pidI]||"").trim(); const v=num(r[valI]);
+      if(!byT.has(t)) byT.set(t,{});
+      for(const k in map) if(map[k]===n) byT.get(t)[k]=v;
+    });
+    const ts=[...byT.keys()].sort((a,b)=>a-b);
+    const out=emptySeries();
+    const last={};
+    for(const t of ts){ const o=byT.get(t); out.t.push(t); for(const k of KEYS){ if(isFinite(o[k])) last[k]=o[k]; out[k].push(k in last?last[k]:NaN);} }
+    const unitsHdr = {}; for(const k in map) if(map[k]) unitsHdr[k]=map[k]+" "+(names[map[k]]||"");
+    return finishSeries(out, unitsHdr, map);
+  }
+
+  const idx = {
+    time: findCol(lower,"time"),
+    speed: findCol(lower,"speed","gpsSpeed"),
+    rpm: findCol(lower,"rpm"),
+    coolant: findCol(lower,"coolant"),
+    load: findCol(lower,"load","loadAbs"),
+    throttle: findCol(lower,"throttle"),
+    maf: findCol(lower,"maf"),
+    fuel: findCol(lower,"fuel"),
+    map: findCol(lower,"map"),
+    intake: findCol(lower,"intake"),
+    rail: findCol(lower,"rail"),
+    lambda: findCol(lower,"lambda"),
+    baro: findCol(lower,"baro"),
+    lat: findCol(lower,"lat"),
+    lon: findCol(lower,"lon"),
+    alt: findCol(lower,"alt")
+  };
+  if(idx.time<0) idx.time = lower.findIndex(h=>/time/.test(h));
+  const out=emptySeries();
+  const last={};
+  let dayAdd=0, prevT=null;
+  data.forEach((r,i)=>{
+    let t = idx.time>=0 ? timeOf(r[idx.time]) : i;
+    if(!isFinite(t)) t = prevT==null?0:prevT+1;
+    if(prevT!=null && t+dayAdd < prevT-43200) dayAdd+=86400;
+    t+=dayAdd; prevT=t;
+    out.t.push(t);
+    for(const k of KEYS){
+      const v = idx[k]>=0 ? num(r[idx[k]]) : NaN;
+      if(isFinite(v)) last[k]=v;
+      out[k].push(k in last ? last[k] : NaN);
+    }
+  });
+  const unitsHdr={}; const map={};
+  for(const k in idx) if(k!=="time" && idx[k]>=0){ unitsHdr[k]=headers[idx[k]]; map[k]=headers[idx[k]]; }
+  return finishSeries(out, unitsHdr, map);
+}
+
+function finishSeries(s, unitsHdr, map){
+  const has = k => s[k].some(v=>isFinite(v));
+  if(!has("speed")) throw new Error("I couldn't find a speed column in that file. Make sure your app logs Vehicle speed.");
+  // units
+  if(/mph/i.test(unitsHdr.speed||"")) s.speed=s.speed.map(v=>v*1.609344);
+  if(/°?\s*f\b|\(f\)|fahrenheit/i.test(unitsHdr.coolant||"")) s.coolant=s.coolant.map(v=>(v-32)*5/9);
+  if(/gal/i.test(unitsHdr.fuel||"")) s.fuel=s.fuel.map(v=>v*3.785);
+  if(/lb\/min/i.test(unitsHdr.maf||"")) s.maf=s.maf.map(v=>v*7.56);
+  if(/\bft\b|feet/i.test(unitsHdr.alt||"")) s.alt=s.alt.map(v=>v*0.3048);
+  // make time start at 0
+  const t0=s.t[0]; s.t=s.t.map(t=>t-t0);
+  KEYS.forEach(k=>{ if(!s[k]) s[k]=s.t.map(()=>NaN); });
+  s.found = {}; KEYS.forEach(k=>s.found[k]=has(k));
+  s.columns = map;
+  return s;
+}
+
+/* ---------- example drive ---------- */
+function makeSample(){
+  let seed=7; const rnd=()=>{ seed=(seed*16807)%2147483647; return seed/2147483647; };
+  const s=emptySeries();
+  // [duration s, target km/h, kind]
+  const plan=[[240,0,"idle"],[50,40,"go"],[25,0,"stop"],[60,55,"go"],[30,0,"stop"],[8,60,"hard"],[70,60,"go"],[40,0,"stop"],[90,70,"go"],[10,100,"hard"],[420,112,"cruise"],[240,122,"cruise"],[60,80,"go"],[200,85,"cruise"],[40,50,"go"],[30,0,"stop"],[7,55,"hard"],[60,50,"go"],[45,0,"stop"],[50,40,"go"],[150,0,"idle"]];
+  const gearK=[131,66,43.3,32.6,26.2,22.0];
+  let t=0, v=0, ect=19, gear=0, dist=0, hd=0.6, la=52.95, lo=-1.15;
+  for(const [dur,target,kind] of plan){
+    for(let i=0;i<dur;i++){
+      const prev=v;
+      const rate = kind==="hard"?9:kind==="stop"?-7:3.2;
+      if(kind==="idle"||kind==="stop"){ v=Math.max(0,v-7); }
+      else { const d=target-v; v+= clamp(d, -5, rate) + (kind==="cruise"?(rnd()-.5)*1.6:(rnd()-.5)*0.8); v=Math.max(0,v); }
+      const acc=v-prev;
+      // gear choice
+      if(v<2) gear=0; else { gear=0; for(let g=5;g>=0;g--){ if(v*gearK[g]>=1350 || g===0){ gear=g; break; } } if(kind==="hard") gear=Math.max(0,gear-1); }
+      let rpm = v<2 ? 780+(ect<50?200:0) : clamp(v*gearK[gear],900,3900);
+      rpm += (rnd()-.5)*30;
+      const cold = ect<70;
+      let lph;
+      if(v<2) lph = 0.85 + (cold?0.45:0);
+      else lph = 0.9 + 0.03*v + 0.00056*v*v + Math.max(0,acc)*v*0.045 + (cold?1.1:0) - (acc<-1?1.2:0);
+      lph=Math.max(0.3,lph)*(1+(rnd()-.5)*0.06);
+      const load = clamp(v<2?18:(lph/(rpm/1000*5.2))*100,8,100);
+      const thr = clamp(v<2?0:load*0.8+(acc>2?25:0),0,100);
+      const maf = rpm/1000*9 + load*0.25;
+      // warm-up
+      ect += (ect<88 ? (v<2?0.055:0.11+v*0.0012) : (88-ect)*0.05 + (rnd()-.5)*0.2);
+      const boostKpa = clamp((load-25)*1.5,0,95)*(1+(rnd()-.5)*0.1);
+      const gps = lph*832/3600;
+      s.t.push(t); s.speed.push(Math.round(v)); s.rpm.push(Math.round(rpm)); s.coolant.push(Math.round(ect)); s.load.push(Math.round(load)); s.throttle.push(Math.round(thr)); s.maf.push(+maf.toFixed(1)); s.fuel.push(+lph.toFixed(2));
+      s.map.push(Math.round(101+boostKpa)); s.intake.push(Math.round(22+boostKpa*0.12+(v<2?6:0))); s.rail.push(+(28+load*1.1).toFixed(1)); s.lambda.push(+clamp(maf/(gps*14.5),1.1,9).toFixed(2));
+      dist+=v/3.6; hd+=(rnd()-.5)*0.05+(v>1?0.004:0);
+      la+=Math.cos(hd)*v/3.6/111320; lo+=Math.sin(hd)*v/3.6/(111320*Math.cos(la*Math.PI/180));
+      const alt=95+45*Math.sin(dist/2600)+18*Math.sin(dist/900);
+      s.alt.push(+alt.toFixed(1)); s.lat.push(+la.toFixed(6)); s.lon.push(+lo.toFixed(6)); s.baro.push(Math.round(101.3*Math.pow(1-alt/44330,5.255)));
+      t++;
+    }
+  }
+  s.found={}; KEYS.forEach(k=>s.found[k]=true);
+  s.columns=Object.assign({},COLS);
+  return s;
+}
+
+/* ---------- analysis ---------- */
+const BANDS=[[0,40,"Under 40"],[40,60,"40–60"],[60,80,"60–80"],[80,100,"80–100"],[100,115,"100–115"],[115,999,"Over 115"]];
+function bandLabel(i){
+  const [a,b]=BANDS[i], r=x=>Math.round(U.spdNum(x));
+  return a===0 ? "Under "+r(b) : b>900 ? "Over "+r(a) : r(a)+"–"+r(b);
+}
+
+// Fuel flow (L/h) from air flow. Uses the air-fuel sensor (lambda) when it gives a usable reading;
+// standard OBD lambda tops out at 2.0, and a diesel often runs leaner, so then it falls back to engine load.
+// Correction learned by matching the app to the dash's trip computer (1 = no correction).
+const cal={factor:1,n:0};
+try{ const c=JSON.parse(localStorage.getItem("nfc-cal")||"null"); if(c&&isFinite(c.factor)){ cal.factor=c.factor; cal.n=c.n||0; } }catch(e){}
+function estFuelLph(maf, load, lambda, diesel){
+  if(!isFinite(maf)) return NaN;
+  let v;
+  if(diesel){
+    if(isFinite(lambda) && lambda>=0.95 && lambda<1.95) v=maf/(lambda*14.5)/832*3600;
+    else { const ld=isFinite(load)?load:35; v=maf*(0.05+0.95*clamp(ld,0,100)/100)/14.5/832*3600; }
+  } else {
+    const lam=(isFinite(lambda)&&lambda>0.6&&lambda<1.6)?lambda:1;
+    v=maf/(lam*14.7)/745*3600;
+  }
+  return v*cal.factor;
+}
+const BARO=101.3;
+/* Gears: engine rpm per km/h in each gear, measured from this Navara's own drives (6-speed manual). */
+const GEARS=[131,66,43.3,32.6,26.2,22.0];
+const SHIFT_AT=2300, SHIFT_MIN_NEXT=1350;      // change-up hint: above 2,300 rpm, if the next gear still gives 1,350+
+const FRICTION_LPH_PER_RPM=0.001;              // rough extra diesel per hour for each extra rpm of engine speed
+function isManual(){ const g=document.getElementById("gearbox"); return !g || g.value!=="auto"; }
+function gearOf(rpm, v){
+  if(!(v>=6) || !(rpm>=600)) return 0;
+  const r=rpm/v; let best=0, err=1;
+  GEARS.forEach((k,i)=>{ const e=Math.abs(Math.log(r/k)); if(e<err){ err=e; best=i+1; } });
+  return err<0.07 ? best : 0;   // 0 = clutch down or between gears
+}
+function nextGearRpm(g, rpm){ return g>=1 && g<GEARS.length ? rpm*GEARS[g]/GEARS[g-1] : NaN; }
+/* Warm-up: how long the engine takes to reach each temperature, and where it settles once warm. */
+const WARM_MARKS=[60,70,80,85];
+const WARM_FULL=80;          // "warm" for this diesel; fully warm is usually 85–90 °C
+function warmAnalysis(s){
+  const W={startC:NaN, at:{}, maxC:-Infinity, settled:NaN, settledMin:0, dropAtSpeed:0};
+  const n=s.t.length; const t0=s.t[0]||0;
+  for(let i=0;i<n;i++){ const c=s.coolant[i]; if(!isFinite(c)) continue; if(!isFinite(W.startC)) W.startC=c;
+    W.maxC=Math.max(W.maxC,c); WARM_MARKS.forEach(m=>{ if(W.at[m]==null && c>=m) W.at[m]=s.t[i]-t0; }); }
+  if(!isFinite(W.startC)) return null;
+  // Where it settles: coolant while moving, from 3 minutes after reaching 70 °C
+  const from = W.at[70]!=null ? W.at[70]+180 : Infinity; const vals=[]; let peak=-Infinity, sec=0;
+  for(let i=1;i<n;i++){ const c=s.coolant[i], v=s.speed[i]||0, tt=s.t[i]-t0; if(!isFinite(c)||tt<from||v<20) continue;
+    vals.push(c); sec+=Math.min(5,Math.max(0,s.t[i]-s.t[i-1])); peak=Math.max(peak,c); W.dropAtSpeed=Math.max(W.dropAtSpeed,peak-c); }
+  if(vals.length>=30){ vals.sort((a,b)=>a-b); W.settled=vals[Math.floor(vals.length/2)]; W.settledMin=sec/60; }
+  W.warmSec = W.at[WARM_FULL]!=null && W.startC<WARM_FULL ? W.at[WARM_FULL] : null;
+  return W;
+}
+function gearAnalysis(s, R){
+  const G={secs:GEARS.map(()=>0), upshifts:[], lowSec:0, lowL:0};
+  let conf=0, cand=0, candN=0, lastRpmIn=NaN, lastT=-99;
+  for(let i=0;i<s.t.length;i++){
+    let dt=i===0?0:s.t[i]-s.t[i-1]; if(!(dt>0)) dt=0; if(dt>5) dt=5;
+    const v=s.speed[i]||0, rpm=s.rpm[i], ld=s.load[i];
+    const g=gearOf(rpm,v);
+    if(!g){ continue; }
+    if(g===cand) candN++; else { cand=g; candN=1; }
+    if(candN>=2 && g!==conf){
+      if(conf && g>conf && g-conf<=2 && s.t[i]-lastT<6 && isFinite(lastRpmIn)) G.upshifts.push({from:conf,to:g,rpm:lastRpmIn,t:s.t[i]});
+      conf=g;
+    }
+    if(g===conf){
+      G.secs[g-1]+=dt; lastRpmIn=rpm; lastT=s.t[i];
+      const nx=nextGearRpm(g,rpm);
+      if(rpm>=SHIFT_AT && nx>=SHIFT_MIN_NEXT && !(ld>=80)){ G.lowSec+=dt; G.lowL+=(rpm-nx)*FRICTION_LPH_PER_RPM/3600*dt; }
+    }
+  }
+  const rp=G.upshifts.map(u=>u.rpm);
+  G.n=rp.length;
+  G.avgShift=G.n? rp.reduce((a,b)=>a+b,0)/G.n : NaN;
+  G.late=rp.filter(x=>x>2500).length;
+  G.byGear=GEARS.slice(0,-1).map((_,i)=>{ const l=G.upshifts.filter(u=>u.from===i+1).map(u=>u.rpm); return l.length? l.reduce((a,b)=>a+b,0)/l.length : NaN; });
+  G.known=G.secs.reduce((a,b)=>a+b,0);
+  return G;
+}
+/* Hills: height along the drive, from the laptop's location (GPS height) or the engine's air-pressure reading. */
+function elevAnalysis(s){
+  const n=s.t.length; let g=0, b=0;
+  for(let i=0;i<n;i++){ if(isFinite(s.alt[i])) g++; if(isFinite(s.baro[i])&&s.baro[i]>50) b++; }
+  let src, raw;
+  if(g>=30){ src="gps"; raw=s.alt.slice(); }
+  else if(b>=30){ src="baro"; raw=s.baro.map(p=>isFinite(p)&&p>50 ? 44330*(1-Math.pow(p/101.325,0.1903)) : NaN); }
+  else return null;
+  const W=src==="gps"?15:45, sm=new Array(n).fill(NaN); let prev=NaN;
+  for(let i=0;i<n;i++){ let sum=0,c=0; for(let j=Math.max(0,i-W);j<=Math.min(n-1,i+W);j++){ if(isFinite(raw[j])){ sum+=raw[j]; c++; } } sm[i]=c?sum/c:prev; if(c) prev=sm[i]; }
+  const km=[0]; for(let i=1;i<n;i++){ let dt=s.t[i]-s.t[i-1]; if(!(dt>0)) dt=0; if(dt>5) dt=5; km.push(km[i-1]+(s.speed[i]||0)/3600*dt); }
+  const vals=sm.filter(x=>isFinite(x)); if(vals.length<30) return null;
+  const first=vals[0], last=vals[vals.length-1];
+  const TH=src==="gps"?4:12; let ref=first, climb=0, drop=0;
+  for(const v of vals){ if(v-ref>=TH){ climb+=v-ref; ref=v; } else if(ref-v>=TH){ drop+=ref-v; ref=v; } }
+  let lo=Infinity, hi=-Infinity; for(const v of vals){ if(v<lo) lo=v; if(v>hi) hi=v; }
+  const ix=downsample(n,600), pts=[], route=[];
+  for(const i of ix){
+    if(isFinite(sm[i])) pts.push({x:km[i], y:sm[i]-first});
+    if(isFinite(s.lat[i])&&isFinite(s.lon[i])&&Math.abs(s.lat[i])>0.01) route.push({la:s.lat[i], lo:s.lon[i], h:isFinite(sm[i])?sm[i]-first:0});
+  }
+  return {src, climb, drop, net:last-first, low:lo-first, high:hi-first, pts, route: route.length>=10?route:null};
+}
+function analyze(s, engine, expected){
+  const n=s.t.length;
+  const diesel = engine==="diesel";
+  const hiRpm = diesel?3000:3800;
+  let fuelSource = s.found.fuel ? "sensor" : (s.found.maf ? (s.found.lambda ? "lambda" : "maf") : "none");
+  const lph = new Array(n);
+  for(let i=0;i<n;i++){
+    if(fuelSource==="sensor") lph[i]=s.fuel[i];
+    else if(fuelSource!=="none") lph[i]=estFuelLph(s.maf[i], s.load[i], s.lambda[i], diesel);
+    else lph[i]=NaN;
+  }
+  const R={n, duration:0, km:0, litres:0, idleSec:0, idleL:0, coldSec:0, coldL:0, coldKm:0, fastL:0, fastKm:0, hardL:0, hardKm:0, normalL:0, normalKm:0,
+    hiRpmSec:0, lugSec:0, movingSec:0, stops:0, hardAccels:0, hardBrakes:0, maxSpeed:0, warmAt:null, maxCoolant:-Infinity, steadyLoadSum:0, steadyLoadN:0,
+    bands:BANDS.map(b=>({label:b[2], km:0, L:0, sec:0})), longIdles:0, fuelSource, lph,
+    maxBoost:NaN, hiLoadBoostSum:0, hiLoadBoostN:0, maxIntake:NaN, maxRail:NaN, health:s.health||null};
+  for(let i=0;i<n;i++){
+    const v=s.speed[i]||0;
+    if(isFinite(s.map[i])){ const bst=(s.map[i]-BARO)/100; if(!(R.maxBoost>=bst)) R.maxBoost=bst;
+      if(isFinite(s.load[i]) && s.load[i]>=85 && s.rpm[i]>=1800 && v>20){ R.hiLoadBoostSum+=bst; R.hiLoadBoostN++; } }
+    if(isFinite(s.intake[i]) && v>=20 && !(R.maxIntake>=s.intake[i])) R.maxIntake=s.intake[i];
+    if(isFinite(s.rail[i]) && !(R.maxRail>=s.rail[i])) R.maxRail=s.rail[i];
+  }
+  R.hiLoadBoost = R.hiLoadBoostN>20 ? R.hiLoadBoostSum/R.hiLoadBoostN : NaN;
+  let moving=false, idleRun=0, lastHardA=-99, lastHardB=-99;
+  for(let i=0;i<n;i++){
+    let dt = i===0?0:s.t[i]-s.t[i-1]; if(!(dt>0)) dt=0; if(dt>5) dt=5;
+    const v=isFinite(s.speed[i])?s.speed[i]:0, rpm=s.rpm[i], ect=s.coolant[i], ld=s.load[i], thr=s.throttle[i];
+    const j=Math.max(0,i-2), span=s.t[i]-s.t[j];
+    const acc = span>0 ? (v-(s.speed[j]||0))/span : 0;
+    const f = isFinite(lph[i]) ? lph[i]/3600*dt : 0;
+    const km = v/3600*dt;
+    R.duration+=dt; R.km+=km; R.litres+=f; R.maxSpeed=Math.max(R.maxSpeed,v);
+    if(isFinite(ect)){ R.maxCoolant=Math.max(R.maxCoolant,ect); if(R.warmAt==null && ect>=70) R.warmAt=s.t[i]; }
+    if(isFinite(rpm) && rpm>=hiRpm) R.hiRpmSec+=dt;
+    if(v>=3 && isFinite(rpm) && rpm>0 && rpm<1300 && isFinite(ld) && ld>=85) R.lugSec+=dt;
+    if(acc>=8 || (!diesel && isFinite(thr) && thr>=85 && v>3)){ if(s.t[i]-lastHardA>8){ R.hardAccels++; } lastHardA=s.t[i]; }
+    if(acc<=-10){ if(s.t[i]-lastHardB>8) R.hardBrakes++; lastHardB=s.t[i]; }
+    const isMoving=v>=3;
+    if(moving && !isMoving) R.stops++;
+    moving=isMoving;
+    if(!isMoving){
+      R.idleSec+=dt; R.idleL+=f; idleRun+=dt; if(idleRun>=60 && idleRun-dt<60) R.longIdles++;
+      continue;
+    }
+    idleRun=0; R.movingSec+=dt;
+    const b=R.bands.find((b,bi)=>v>=BANDS[bi][0]&&v<BANDS[bi][1]); if(b){ b.km+=km; b.L+=f; b.sec+=dt; }
+    const recentHard = s.t[i]-lastHardA<=4;
+    if(isFinite(ect) && ect<70){ R.coldSec+=dt; R.coldL+=f; R.coldKm+=km; }
+    else if(recentHard){ R.hardL+=f; R.hardKm+=km; }
+    else if(v>100){ R.fastL+=f; R.fastKm+=km; }
+    else { R.normalL+=f; R.normalKm+=km; if(v>=70 && v<=100 && Math.abs(acc)<0.6 && isFinite(ld)){ R.steadyLoadSum+=ld; R.steadyLoadN++; } }
+  }
+  R.l100 = R.km>0.2 ? R.litres/R.km*100 : NaN;
+  R.avgSpeed = R.movingSec>0 ? R.km/(R.movingSec/3600) : 0;
+  R.bands.forEach(b=>b.l100 = b.km>0.3 ? b.L/b.km*100 : NaN);
+  const normalL100 = R.normalKm>0.5 ? R.normalL/R.normalKm*100 : expected;
+  const cruiseBand = R.bands[3].km>1 ? R.bands[3].l100 : (R.bands[2].km>1 ? R.bands[2].l100 : normalL100);
+  R.extra = {
+    idle: R.idleL,
+    cold: Math.max(0, R.coldL - R.coldKm*normalL100/100 - 0),
+    fast: Math.max(0, R.fastL - R.fastKm*cruiseBand/100),
+    hard: Math.max(0, R.hardL - R.hardKm*normalL100/100)
+  };
+  R.extraTotal = R.extra.idle + R.extra.cold + R.extra.fast + R.extra.hard;
+  R.steadyLoad = R.steadyLoadN>30 ? R.steadyLoadSum/R.steadyLoadN : NaN;
+  R.expected=expected; R.engine=engine; R.hiRpm=hiRpm;
+  R.warm = s.found.coolant ? warmAnalysis(s) : null;
+  R.gears = (isManual() && s.found.rpm && s.found.speed) ? gearAnalysis(s, R) : null;
+  if(R.gears && R.gears.known<60) R.gears=null;
+  R.elev = elevAnalysis(s);
+  R.findings = makeFindings(R, s);
+  return R;
+}
+
+function per100(L, km){ return km>0.2 ? L/km*100 : 0; }
+
+function makeFindings(R, s){
+  const F=[]; const km=Math.max(R.km,0.1);
+  const add=(sev,title,why,tip,costL)=>F.push({sev,title,why,tip,costL});
+  if(R.fuelSource!=="none" && isFinite(R.l100)){
+    const diff=R.l100-R.expected, worse=U.worse(R.l100,R.expected), eu=" "+U.econUnit;
+    const got=U.econ(R.l100)+eu, want=U.econ(R.expected)+eu;
+    if(diff>1.5) add("bad","This drive got "+got+", "+fmt(worse)+(U.uk?" mpg worse":" more")+" than expected","You told the app your Navara should get about "+want+". The findings below show where the extra fuel went.","Start with the finding that has the biggest extra fuel number.",null);
+    else if(diff>0.5) add("warn","Slightly thirsty: "+got,"That is a bit worse than the "+want+" you expect.","Small habits add up. See the findings below.",null);
+    else add("good","Good economy: "+got,"That is at or better than the "+want+" you expect.","Keep driving the way you did on this trip.",null);
+  }
+  const idleShare=R.idleSec/Math.max(R.duration,1);
+  if(R.idleSec>90 && (idleShare>0.12 || R.longIdles>0)){
+    add(idleShare>0.25?"bad":"warn","Engine idling for "+mins(R.idleSec)+" ("+Math.round(idleShare*100)+"% of the trip)",
+      "A parked engine still burns about 0.8–1.2 litres every hour and goes nowhere, so it drags your average up. There were "+R.longIdles+" stops longer than a minute.",
+      "Switch off if you will wait more than a minute. Diesels warm up faster by driving gently than by idling.", R.extra.idle);
+  }
+  if(R.coldSec>60){
+    const coldShare=R.coldSec/Math.max(R.movingSec,1);
+    const warm = R.warmAt!=null ? "The engine reached 70 °C after "+mins(R.warmAt)+"." : "The engine never got to 70 °C on this drive.";
+    if(coldShare>0.25 || R.km<8) add(coldShare>0.5?"bad":"warn","Much of this drive was on a cold engine",
+      warm+" A cold diesel runs richer and the oil is thick, so short trips use noticeably more fuel per mile.",
+      "Combine short errands into one trip, and drive gently for the first few minutes rather than idling.", R.extra.cold);
+  }
+  if(R.fastKm>2){
+    const fastShare=R.fastKm/km;
+    const b80=R.bands[3].l100, bHi=R.fastL/R.fastKm*100;
+    const hasCompare=isFinite(b80)&&R.bands[3].km>1;
+    if(fastShare>0.15) add(fastShare>0.4?"bad":"warn","Driving above "+U.spdTxt(100)+": "+U.dist(R.fastKm)+" "+U.distUnit,
+      "A Navara is tall and boxy, so wind drag grows quickly with speed."+(hasCompare?" On this trip it got "+U.econ(bHi)+" "+U.econUnit+" above "+U.spdTxt(100)+", against "+U.econ(b80)+" between "+Math.round(U.spdNum(80))+" and "+U.spdTxt(100)+".":"")+" A roof rack, canopy or open tray adds even more drag.",
+      U.uk?"Cruising at 60–62 mph instead of 70 is usually the single biggest fuel saving on the motorway.":"Cruising at 100 instead of 110–120 is usually the single biggest fuel saving on the highway.", R.extra.fast);
+  }
+  const hardPer10=R.hardAccels/km*10;
+  if(R.hardAccels>=3 && hardPer10>1.2){
+    add(hardPer10>3?"bad":"warn",R.hardAccels+" hard accelerations",
+      "Pressing the accelerator hard sends extra fuel in and often ends in braking, which throws that energy away. That is "+fmt(U.uk?hardPer10/MI:hardPer10,1)+" per 10 "+U.distUnit+"."+(R.hardBrakes?" There were also "+R.hardBrakes+" hard stops.":""),
+      "Squeeze the pedal gently away from lights and look further ahead so you can coast instead of brake.", R.extra.hard);
+  }
+  const hiShare=R.hiRpmSec/Math.max(R.movingSec,1);
+  if(s.found.rpm && R.hiRpmSec>20 && hiShare>0.04){
+    add("warn","High revs: "+mins(R.hiRpmSec)+" above "+R.hiRpm+" rpm",
+      "Your "+(R.engine==="diesel"?"diesel":"engine")+" is most efficient at low to middle revs. Holding high revs wastes fuel on internal friction.",
+      R.engine==="diesel"?"Change up around 2,000–2,500 rpm. In an automatic, ease off slightly so it shifts up sooner.":"Change up earlier, around 2,500–3,000 rpm.", null);
+  }
+  const G=R.gears;
+  if(G && G.n>=3){
+    const avg=Math.round(G.avgShift/10)*10;
+    if(avg>2400 || G.late/G.n>0.3){
+      add(avg>2700?"bad":"warn","Changing up late (on average at "+avg.toLocaleString()+" rpm)",
+        G.late+" of your "+G.n+" gear changes up were above 2,500 rpm. Your diesel pulls strongly from about 1,500 rpm, so revving higher before changing just burns extra fuel on engine friction.",
+        "Change up at about 1,600–2,200 rpm in normal driving. The Gear box on the live screen says \"Change up\" when it's time.", G.lowL);
+    } else if(G.lowSec>30 && G.lowSec/Math.max(R.movingSec,1)>0.05){
+      add("warn","Staying in a low gear for "+mins(G.lowSec),
+        "Your gear changes were well timed, but at times you held a gear above 2,300 rpm when the next gear up would have pulled fine.",
+        "Once you're up to speed, go up a gear. The Gear box on the live screen tells you when.", G.lowL);
+    } else {
+      add("good","Good gear changes (on average at "+avg.toLocaleString()+" rpm)",
+        "You changed up "+G.n+" times, mostly in the efficient range for this diesel.",
+        "Keep changing up early, around 1,600–2,200 rpm. Just drop a gear if the engine starts to struggle below about 1,300 rpm.", null);
+    }
+  }
+  const lugShare=R.lugSec/Math.max(R.movingSec,1);
+  if(s.found.rpm && s.found.load && R.lugSec>20 && lugShare>0.03){
+    add("warn","Labouring the engine in too high a gear",
+      "For "+mins(R.lugSec)+" the engine was under heavy load below 1,300 rpm. That is hard on the clutch and turbo and is not efficient.",
+      "Drop a gear on hills or when towing so the engine sits around 1,600–2,200 rpm.", null);
+  }
+  const W=R.warm;
+  if(W && W.startC<60){
+    const t80=W.at[80], t70=W.at[70];
+    const tm=x=>x!=null?mins(x):"never";
+    add(t80!=null && t80<=600 ? "info" : "warn", "Warm-up: "+(t80!=null?"reached 80 °C in "+mins(t80):"never reached 80 °C")+" (started at "+fmt(W.startC,0)+" °C, top "+fmt(W.maxC,0)+" °C)",
+      "60 °C after "+tm(W.at[60])+", 70 °C after "+tm(t70)+", 80 °C after "+tm(t80)+". Until it's warm, the engine computer adds extra fuel, keeps the idle and injection on a cold setting, and the thick oil causes more friction. That's why the first few miles always cost more.",
+      "Drive off gently straight away rather than idling to warm up. Where you can, do short errands in one trip so the engine only warms up once.", null);
+  }
+  if(W && isFinite(W.settled) && W.settledMin>=5 && W.settled<80){
+    add("warn","Engine settles at only "+fmt(W.settled,0)+" °C once warmed up",
+      "After warming up it ran for "+fmt(W.settledMin,0)+" minutes of driving at about "+fmt(W.settled,0)+" °C"+(W.dropAtSpeed>=4?", and it cooled down by "+fmt(W.dropAtSpeed,0)+" °C while driving":"")+". A fully warm Navara diesel usually sits around 85–90 °C. Running cooler can keep the engine on its cold, thirstier settings. Cold weather and light, short drives can cause this, but so can a thermostat that opens too early or is stuck open.",
+      "Watch this over a longer drive (20+ minutes above 50 mph). If it still stays under 80 °C, ask a garage to check the thermostat. It's a cheap part and a common fix on older diesels.", null);
+  }
+  if(s.found.coolant && R.duration>900 && R.movingSec>600 && isFinite(R.maxCoolant) && R.maxCoolant<75){
+    add("bad","The engine never got properly warm (max "+fmt(R.maxCoolant,0)+" °C)",
+      "After "+mins(R.duration)+" of driving a healthy engine should be at 80–90 °C. Staying cool often means the thermostat is stuck open, which raises fuel use and lowers heater output.",
+      "Ask a mechanic to check the thermostat and coolant temperature sensor. It is a common, inexpensive fix.", null);
+  } else if(s.found.coolant && isFinite(R.maxCoolant) && R.maxCoolant>105){
+    add("bad","Engine running hot (max "+fmt(R.maxCoolant,0)+" °C)",
+      "Over about 105 °C is hotter than normal for this engine.",
+      "Check the coolant level when the engine is cold and get the cooling system looked at soon.", null);
+  }
+  if(isFinite(R.steadyLoad) && R.steadyLoad>62){
+    add("info","The engine works hard even at steady speed (avg load "+fmt(R.steadyLoad,0)+"%)",
+      "Cruising at "+Math.round(U.spdNum(70))+"–"+U.spdTxt(100)+" on flat road usually needs less effort. Extra load can come from weight in the tray, towing, low tyre pressure, a dragging brake or a roof rack.",
+      "Check tyre pressures against the sticker in the driver's door, and remove anything you do not need to carry.", null);
+  }
+  if(R.stops/km>1.2 && R.km>2){
+    add("info","Stop-start town driving ("+R.stops+" stops in "+U.dist(R.km)+" "+U.distUnit+")",
+      "Every stop means getting 2 tonnes of pickup moving again. Town driving is always thirstier than the open road.",
+      "Leave more space to the car in front and roll up to red lights slowly so you stop less often.", null);
+  }
+  const H=R.health;
+  if(H && (H.mil || (H.codes&&H.codes.length))){
+    const codes=(H.codes||[]).join(", ");
+    add(H.mil?"bad":"warn", H.mil?"Check engine light is on":"The engine has stored fault codes",
+      (codes?"Fault codes: "+codes+". ":"")+"A fault the engine computer has noticed can raise fuel use, for example a sensor reading wrong or the EGR valve sticking.",
+      "Press Explain my fuel use, or ask Claude about these codes below. Then get it checked by a mechanic.", null);
+  }
+  if(isFinite(R.hiLoadBoost) && R.engine==="diesel" && R.hiLoadBoost<0.5){
+    add("warn","Turbo boost looks low when the engine works hard (avg "+fmt(R.hiLoadBoost,2)+" bar)",
+      "Under heavy load the turbo on this engine should usually push about 0.8 to 1.3 bar. Low boost makes the engine work harder for the same speed.",
+      "Ask a mechanic to check for a split intercooler hose, a blocked air filter, or a sticking turbo.", null);
+  }
+  if(isFinite(R.maxIntake) && R.maxIntake>65){
+    add("info","Hot air going into the engine (up to "+fmt(R.maxIntake,0)+" °C)",
+      "Hot intake air holds less oxygen, so the engine makes less power and uses more fuel to keep up.",
+      "Check that the intercooler at the front isn't blocked by mud, bugs or a bull bar cover.", null);
+  }
+  const E=R.elev;
+  if(E && (E.climb>=25 || E.drop>=25 || Math.abs(E.net)>=20)){
+    const m=x=>Math.round(x)+" m";
+    const endTxt=Math.abs(E.net)<10?"finished about level with where you started":(E.net>0?"finished "+m(E.net)+" higher than you started":"finished "+m(-E.net)+" lower than you started");
+    add("info","Hills: climbed "+m(E.climb)+", went down "+m(E.drop),
+      "On this drive you "+endTxt+". Climbing costs extra fuel and going downhill gives some back, so a drive that ends higher than it started will always look thirstier."+(E.src==="baro"?" Heights are worked out from air pressure, so treat them as rough (about ±15 m).":""),
+      "To judge your driving fairly, compare drives on the same route, or drives that start and finish at about the same height.", null);
+  }
+  if(F.length<=1) add("good","Smooth, steady driving","No big fuel-wasting habits showed up in this drive.","Keep it up. Load more trips to spot patterns over time.",null);
+  const order={bad:0,warn:1,info:2,good:3};
+  const head=F[0] && R.fuelSource!=="none" ? [F.shift()] : [];
+  F.sort((a,b)=>(order[a.sev]-order[b.sev]) || ((b.costL||0)-(a.costL||0)));
+  return head.concat(F);
+}
+
+/* ---------- rendering ---------- */
+const state={series:null, result:null, name:"", isSample:true};
+const charts={};
+
+function tile(k,v,unit,sub,hero){
+  const t=el("div","tile"+(hero?" hero":""));
+  t.append(el("span","k",k));
+  const vv=el("span","v",v); if(unit){ vv.append(el("small",null,unit)); }
+  t.append(vv); if(sub) t.append(el("span","s",sub));
+  return t;
+}
+
+function renderTiles(R){
+  const T=$("tiles"); T.replaceChildren();
+  const noFuel = R.fuelSource==="none";
+  const est = (R.fuelSource==="maf"||R.fuelSource==="lambda") ? " (estimated)" : "";
+  let sub="";
+  if(!noFuel && isFinite(R.l100)){ const w=U.worse(R.l100,R.expected); sub = (w>0? fmt(w)+" worse than":fmt(-w)+" better than")+" your "+U.econ(R.expected)+" target"+est; }
+  T.append(tile("Fuel economy", noFuel?"–":U.econ(R.l100), U.econUnit, noFuel?"Needs fuel rate or MAF in the log":sub, true));
+  T.append(tile("Distance", U.dist(R.km), U.distUnit, mins(R.duration)+" total"));
+  T.append(tile("Fuel used", noFuel?"–":fmt(R.litres,2), "litres", noFuel?"":"Avg moving speed "+U.spd(R.avgSpeed)+" "+U.spdUnit));
+  T.append(tile("Extra fuel", noFuel?"–":fmt(R.extraTotal,2), "litres", noFuel?"":(R.litres>0?Math.round(R.extraTotal/R.litres*100)+"% of this trip could be saved":"")));
+  T.append(tile("Idling", mins(R.idleSec), null, Math.round(R.idleSec/Math.max(R.duration,1)*100)+"% of the time"));
+  // colour the summary numbers: red bad, amber, green good
+  paint(T.children[0].querySelector(".v"), noFuel ? null : lin(R.l100, R.expected*1.3, R.expected));
+  paint(T.children[3].querySelector(".v"), (noFuel||!(R.litres>0)) ? null : lin(R.extraTotal/R.litres, 0.2, 0.03));
+  paint(T.children[4].querySelector(".v"), lin(R.idleSec/Math.max(R.duration,1), 0.25, 0.05));
+  T.append(tile("Top speed", U.spd(R.maxSpeed), U.spdUnit, R.hardAccels+" hard accelerations"));
+}
+
+function renderFindings(R){
+  const box=$("findings"); box.replaceChildren();
+  const names={bad:"Fix this",warn:"Worth changing",info:"Good to know",good:"Good"};
+  for(const f of R.findings){
+    const d=el("div","finding "+f.sev);
+    const h=el("div","head");
+    const left=el("div"); left.style.display="flex"; left.style.gap="8px"; left.style.alignItems="baseline"; left.style.flexWrap="wrap";
+    left.append(el("span","pill "+f.sev,names[f.sev]), el("strong",null,f.title));
+    h.append(left);
+    if(f.costL!=null && f.costL>0.005) h.append(el("span","cost","Extra fuel ≈ "+fmt(f.costL,2)+" L"));
+    d.append(h, el("p","small muted",f.why));
+    const tip=el("p","tip"); tip.append(el("b",null,"Try: "), document.createTextNode(f.tip));
+    d.append(tip);
+    box.append(d);
+  }
+}
+
+function renderFields(s){
+  const P=$("fieldsFound"); P.replaceChildren();
+  P.append(el("b",null,"Readings found in the loaded file: "));
+  const names={baro:"Air pressure (hills)",alt:"GPS height",lat:"GPS position",speed:"Speed",rpm:"Engine RPM",coolant:"Coolant temp",load:"Engine load",throttle:"Throttle",maf:"MAF",fuel:"Fuel rate",map:"Turbo boost (MAP)",intake:"Intake air temp",rail:"Fuel rail pressure",lambda:"Air-fuel sensor"};
+  for(const k in names){ const sp=el("span",s.found[k]?"":"miss",names[k]); if(s.columns&&s.columns[k]) sp.title="Column: "+s.columns[k]; P.append(sp); }
+}
+
+function downsample(n, max){ const step=Math.max(1,Math.ceil(n/max)); const idx=[]; for(let i=0;i<n;i+=step) idx.push(i); if(idx[idx.length-1]!==n-1) idx.push(n-1); return idx; }
+
+function baseOpts(yTitle){
+  const ink=css("--muted"), grid=css("--line");
+  return {
+    responsive:true, maintainAspectRatio:false, animation:false, parsing:false, normalized:true,
+    interaction:{mode:"index",intersect:false},
+    plugins:{legend:{labels:{color:ink,boxWidth:12,font:{family:"IBM Plex Sans"}}}, tooltip:{}},
+    scales:{
+      x:{type:"linear",title:{display:true,text:"Minutes into the drive",color:ink},ticks:{color:ink},grid:{color:grid}},
+      y:{title:{display:!!yTitle,text:yTitle,color:ink},ticks:{color:ink},grid:{color:grid},beginAtZero:true}
+    }
+  };
+}
+function mk(id,cfg){ if(charts[id]) charts[id].destroy(); charts[id]=new Chart($(id),cfg); }
+function alpha(hex,a){ const c=hex.replace("#",""); if(c.length!==6) return hex; const n=parseInt(c,16); return "rgba("+(n>>16)+","+((n>>8)&255)+","+(n&255)+","+a+")"; }
+
+function renderCharts(){
+  if(typeof Chart==="undefined") return;
+  const s=state.series, R=state.result; if(!s||!R) return;
+  const acc=css("--accent"), blue=css("--blue"), bad=css("--bad"), warn=css("--warn"), good=css("--good"), ink=css("--muted"), grid=css("--line");
+  const ix=downsample(s.t.length,1200);
+  const pts=(arr)=>ix.map(i=>({x:s.t[i]/60,y:isFinite(arr[i])?arr[i]:null}));
+
+  const o1=baseOpts(U.spdUnit);
+  o1.scales.y1={position:"right",title:{display:true,text:"RPM",color:ink},ticks:{color:ink},grid:{drawOnChartArea:false},beginAtZero:true};
+  mk("cSpeed",{type:"line",data:{datasets:[
+    {label:"Speed ("+U.spdUnit+")",data:pts(s.speed.map(v=>U.spdNum(v))),borderColor:blue,backgroundColor:alpha(blue,.12),fill:true,borderWidth:1.6,pointRadius:0,yAxisID:"y"},
+    {label:"Engine RPM",data:pts(s.rpm),borderColor:acc,borderWidth:1.2,pointRadius:0,yAxisID:"y1"}
+  ]},options:o1});
+
+  const o2=baseOpts("L/h");
+  mk("cFuel",{type:"line",data:{datasets:[{label:"Fuel flow (L/h)",data:pts(R.lph),borderColor:acc,backgroundColor:alpha(acc,.18),fill:true,borderWidth:1.4,pointRadius:0}]},options:o2});
+  $("fuelNote").textContent = R.fuelSource==="sensor" ? "Read straight from the engine's fuel rate sensor. Tall spikes are hard acceleration; flat low stretches at zero speed are idling."
+    : R.fuelSource==="lambda" ? "Your Navara doesn't report fuel use directly, so this is worked out from air flow (MAF) and the air-fuel sensor, or from engine load when that sensor is out of range. Treat it as a close guide."
+    : R.fuelSource==="maf" ? "Your log has no fuel rate, so this is estimated from air flow (MAF) and engine load. Treat it as a guide, roughly ±15%."
+    : "Your log has no fuel rate or MAF reading, so fuel use can't be worked out. Add one of them in your app's logging settings.";
+
+  const cats=[["Normal driving",R.normalL,blue],["Idling",R.idleL,bad],["Cold engine",R.coldL,warn],["Above "+U.spdTxt(100),R.fastL,acc],["Hard acceleration",R.hardL,css("--ink")]];
+  const ow=baseOpts(null); ow.indexAxis="y"; ow.parsing=true; ow.plugins.legend.display=false;
+  ow.scales={x:{title:{display:true,text:"Litres",color:ink},ticks:{color:ink},grid:{color:grid},beginAtZero:true},y:{ticks:{color:ink},grid:{display:false}}};
+  ow.plugins.tooltip={callbacks:{label:c=>fmt(c.parsed.x,2)+" L ("+(R.litres>0?Math.round(c.parsed.x/R.litres*100):0)+"%)"}};
+  mk("cWhere",{type:"bar",data:{labels:cats.map(c=>c[0]),datasets:[{data:cats.map(c=>+c[1].toFixed(3)),backgroundColor:cats.map(c=>alpha(c[2],.85)),borderRadius:4}]},options:ow});
+
+  const ob=baseOpts(null); ob.parsing=true; ob.plugins.legend.display=false;
+  ob.scales={x:{title:{display:true,text:"Speed ("+U.spdUnit+")",color:ink},ticks:{color:ink},grid:{display:false}},y:{title:{display:true,text:U.econUnit+(U.uk?" (higher is better)":" (lower is better)"),color:ink},ticks:{color:ink},grid:{color:grid},beginAtZero:true}};
+  ob.plugins.tooltip={callbacks:{label:c=>{const b=R.bands[c.dataIndex]; return fmt(c.parsed.y)+" "+U.econUnit+" over "+U.dist(b.km)+" "+U.distUnit;}}};
+  mk("cBands",{type:"bar",data:{labels:R.bands.map((b,i)=>bandLabel(i)),datasets:[{data:R.bands.map(b=>isFinite(b.l100)?+U.econNum(b.l100).toFixed(2):null),backgroundColor:R.bands.map(b=>alpha(isFinite(b.l100)&&b.l100>R.expected+1?bad:blue,.8)),borderRadius:4}]},options:ob});
+
+  const ot=baseOpts("°C"); ot.scales.y.beginAtZero=false; ot.plugins.legend.display=false;
+  mk("cTemp",{type:"line",data:{datasets:[
+    {label:"Coolant °C",data:pts(s.coolant),borderColor:bad,borderWidth:1.6,pointRadius:0},
+    {label:"Warm (80 °C)",data:[{x:0,y:80},{x:s.t[s.t.length-1]/60,y:80}],borderColor:good,borderDash:[5,4],borderWidth:1,pointRadius:0},
+    {label:"Fully warm (88 °C)",data:[{x:0,y:88},{x:s.t[s.t.length-1]/60,y:88}],borderColor:good,borderDash:[2,3],borderWidth:1,pointRadius:0}
+  ]},options:ot});
+
+  const W=R.warm;
+  if(W){
+    const tm=x=>x!=null?mins(x):"not reached";
+    $("tempNote").textContent = (W.startC>=WARM_FULL ? "The engine was already warm ("+fmt(W.startC,0)+" °C) when this drive started. " :
+      "Started at "+fmt(W.startC,0)+" °C. "+[70,80].filter(m=>m>W.startC).map(m=>m+" °C after "+tm(W.at[m])).join(", ")+". ")
+      + "Highest "+fmt(W.maxC,0)+" °C"+(isFinite(W.settled)?", settling around "+fmt(W.settled,0)+" °C while driving":"")+". A fully warm Navara diesel usually sits at about 85–90 °C.";
+  }
+
+  const ol=baseOpts("%"); ol.plugins.legend.display=true; ol.scales.y.max=100;
+  mk("cLoad",{type:"line",data:{datasets:[
+    {label:"Engine load %",data:pts(s.load),borderColor:blue,backgroundColor:alpha(blue,.12),fill:true,borderWidth:1.2,pointRadius:0},
+    {label:R.engine==="diesel"?"Air valve % (not the pedal)":"Throttle %",data:pts(s.throttle),borderColor:acc,borderWidth:1,pointRadius:0}
+  ]},options:ol});
+
+  const G=R.gears;
+  $("gearPanel").classList.toggle("hidden",!G);
+  if(G){
+    const og=baseOpts(null); og.parsing=true; og.plugins.legend.display=false;
+    og.scales={x:{title:{display:true,text:"Gear",color:ink},ticks:{color:ink},grid:{display:false}},y:{title:{display:true,text:"Minutes",color:ink},ticks:{color:ink},grid:{color:grid},beginAtZero:true}};
+    og.plugins.tooltip={callbacks:{label:c=>{ const up=G.byGear[c.dataIndex]; return fmt(c.parsed.y,1)+" min"+(isFinite(up)?", changed up at "+Math.round(up).toLocaleString()+" rpm on average":""); }}};
+    mk("cGears",{type:"bar",data:{labels:GEARS.map((_,i)=>String(i+1)),datasets:[{data:G.secs.map(x=>+(x/60).toFixed(2)),backgroundColor:G.byGear.concat([NaN]).map(up=>alpha(isFinite(up)&&up>2500?warn:blue,.85)),borderRadius:4}]},options:og});
+    $("gearNote").textContent = G.n ? "You changed up "+G.n+" times, on average at "+Math.round(G.avgShift).toLocaleString()+" rpm. Aim for 1,600–2,200. Orange bars are gears you usually left above 2,500 rpm."
+      : "No clear gear changes were found on this drive.";
+  }
+
+  const oT=baseOpts("Boost (bar)"); oT.scales.y.beginAtZero=true;
+  oT.scales.y1={position:"right",title:{display:true,text:"°C  /  MPa",color:ink},ticks:{color:ink},grid:{drawOnChartArea:false},beginAtZero:true};
+  const boost=s.map.map(v=>isFinite(v)?Math.max(0,(v-BARO)/100):NaN);
+  const tds=[{label:"Turbo boost (bar)",data:pts(boost),borderColor:acc,backgroundColor:alpha(acc,.15),fill:true,borderWidth:1.4,pointRadius:0,yAxisID:"y"}];
+  if(s.found.intake) tds.push({label:"Air going in (°C)",data:pts(s.intake),borderColor:blue,borderWidth:1.2,pointRadius:0,yAxisID:"y1"});
+  if(s.found.rail) tds.push({label:"Fuel rail (MPa)",data:pts(s.rail),borderColor:good,borderWidth:1,pointRadius:0,yAxisID:"y1"});
+  mk("cTurbo",{type:"line",data:{datasets:tds},options:oT});
+  $("turboNote").textContent = (s.found.map||s.found.rail) ? "Turbo boost is extra air pressure pushed into the engine when you accelerate. Fuel rail pressure is how hard the diesel is squirted into the engine."
+    : "This log has no turbo or injection readings. Live drives from your Navara record them automatically.";
+
+  const E=R.elev;
+  $("hillPanel").classList.toggle("hidden",!E);
+  if(E){
+    const m=x=>Math.round(x)+" m";
+    $("hillSum").textContent="Climbed "+m(E.climb)+" · went down "+m(E.drop)+" · "+(Math.abs(E.net)<10?"finished about level with the start":(E.net>0?"finished "+m(E.net)+" higher than the start":"finished "+m(-E.net)+" lower than the start"));
+    const oh=baseOpts("Metres above or below the start"); oh.scales.y.beginAtZero=false; oh.plugins.legend.display=false;
+    oh.scales.x.title.text="Distance ("+U.distUnit+")";
+    mk("cHill",{type:"line",data:{datasets:[{label:"Height compared with the start (m)",data:E.pts.map(p=>({x:+U.distNum(p.x).toFixed(2),y:+p.y.toFixed(1)})),borderColor:good,backgroundColor:alpha(good,.2),fill:"origin",borderWidth:1.8,pointRadius:0}]},options:oh});
+    $("hillNote").textContent=(E.src==="gps" ? "Heights come from GPS." : "Heights are worked out from the air pressure the engine measures, so small bumps don't show and it's rough (about ±15 m). Big climbs and drops show clearly.")+" Highest point "+m(E.high)+", lowest "+m(E.low)+" compared with where you set off.";
+  }
+  drawRoute(E);
+}
+function drawRoute(E){
+  const ok=!!(E&&E.route); $("routePanel").classList.toggle("hidden",!ok); if(!ok) return;
+  const cv=$("cRoute"), W=cv.clientWidth, H=cv.clientHeight; if(!W||!H) return;
+  const dpr=window.devicePixelRatio||1; cv.width=Math.round(W*dpr); cv.height=Math.round(H*dpr);
+  const g=cv.getContext("2d"); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,W,H);
+  const r=E.route, c0=Math.cos(r[0].la*Math.PI/180), xs=r.map(p=>p.lo*c0), ys=r.map(p=>p.la);
+  const mnx=Math.min(...xs), mxx=Math.max(...xs), mny=Math.min(...ys), mxy=Math.max(...ys);
+  const pad=24, sc=Math.min((W-2*pad)/Math.max(mxx-mnx,1e-7),(H-2*pad)/Math.max(mxy-mny,1e-7));
+  const ox=(W-(mxx-mnx)*sc)/2, oy=(H-(mxy-mny)*sc)/2;
+  const P=i=>[ox+(xs[i]-mnx)*sc, H-(oy+(ys[i]-mny)*sc)];
+  let lo=Infinity, hi=-Infinity; r.forEach(p=>{ if(p.h<lo) lo=p.h; if(p.h>hi) hi=p.h; }); const span=Math.max(hi-lo,1);
+  g.lineWidth=5; g.lineCap="round"; g.lineJoin="round";
+  for(let i=1;i<r.length;i++){ const f=(r[i].h-lo)/span, a=P(i-1), b=P(i); g.strokeStyle="hsl("+Math.round(210-f*180)+",75%,48%)"; g.beginPath(); g.moveTo(a[0],a[1]); g.lineTo(b[0],b[1]); g.stroke(); }
+  const dot=(i,col)=>{ const p=P(i); g.fillStyle=col; g.beginPath(); g.arc(p[0],p[1],8,0,Math.PI*2); g.fill(); g.strokeStyle=css("--panel"); g.lineWidth=2.5; g.stroke(); };
+  dot(0,css("--good")); dot(r.length-1,css("--bad"));
+  const k=Math.max(1,Math.ceil((r.length-1)/9)), pick=[]; for(let i=0;i<r.length-1;i+=k) pick.push(r[i]); pick.push(r[r.length-1]);
+  $("gmaps").href="https://www.google.com/maps/dir/"+pick.slice(0,10).map(p=>p.la.toFixed(5)+","+p.lo.toFixed(5)).join("/");
+}
+try{ new ResizeObserver(()=>{ if(state.result) drawRoute(state.result.elev); }).observe($("cRoute")); }catch(e){}
+
+function setStatus(msg, err){ const s=$("status"); s.textContent=msg; s.className="status"+(err?" err":""); }
+
+function calText(){ return cal.n ? "Fuel correction: ×"+cal.factor.toFixed(3)+", learned from "+cal.n+" drive"+(cal.n>1?"s":"")+"." : "No correction yet. The app's own estimate is used."; }
+async function saveCal(){
+  try{ localStorage.setItem("nfc-cal",JSON.stringify(cal)); }catch(e){}
+  if(live.desktop && live.desktop.fs && live.folder){ const c=await readConfig(); c.cal={factor:cal.factor,n:cal.n}; await writeConfig(c); }
+  pushCal();
+}
+// The dash correction is also kept in your account, so the phone and the laptop use the same one.
+function calRef(){ return db.collection("data/users/"+uid+"/x/prefs").doc("cal"); }
+async function pushCal(){ if(!db||!uid) return; try{ await calRef().set({factor:cal.factor, n:cal.n, at:Date.now()}); }catch(e){} }
+async function pullCal(){
+  if(!db||!uid) return;
+  try{
+    const c=await snapData(calRef());
+    if(c && isFinite(c.factor)){ if(c.factor!==cal.factor||c.n!==cal.n){ cal.factor=c.factor; cal.n=c.n||0; try{ localStorage.setItem("nfc-cal",JSON.stringify(cal)); }catch(e){} run(); } }
+    else if(cal.n>0) pushCal();
+  }catch(e){}
+}
+$("calBtn").addEventListener("click",()=>{
+  const R=state.result, shown=parseFloat($("dashL100").value), dash=U.toL100(shown);
+  if(!R || !isFinite(R.l100)){ $("calNote").textContent="Load or record a drive first."; return; }
+  if(R.fuelSource==="sensor"){ $("calNote").textContent="This drive's fuel numbers come straight from a fuel sensor, so there's nothing to correct."; return; }
+  if(state.isSample){ $("calNote").textContent="This is the made-up example drive. Match against one of your own drives."; return; }
+  if(!(dash>=3 && dash<=30)){ $("calNote").textContent=U.uk?"Type the mpg figure from your dash, between 10 and 90.":"Type the L/100 km figure from your dash, between 3 and 30."; return; }
+  const before=R.l100, raw=R.l100/cal.factor, sample=dash/raw;
+  cal.factor=clamp((cal.factor*cal.n+sample)/(cal.n+1),0.5,2); cal.n++;
+  saveCal(); run();
+  $("calNote").textContent="Done. The app said "+U.econ(before)+", your dash said "+fmt(shown)+" "+U.econUnit+". "+calText();
+});
+$("calReset").addEventListener("click",()=>{ cal.factor=1; cal.n=0; saveCal(); run(); $("calNote").textContent="Correction cleared. "+calText(); });
+function run(){
+  if(!state.series) return;
+  $("calNote").textContent=calText();
+  const engine=$("engine").value; let expected=U.toL100(parseFloat($("expected").value)); if(!(expected>=2 && expected<=40)) expected=8.5;
+  state.result=analyze(state.series, engine, expected);
+  renderTiles(state.result); renderFindings(state.result); renderFields(state.series); renderCharts();
+  $("sampleFlag").classList.toggle("hidden", !state.isSample);
+  $("answer").textContent="";
+  updateSaveBtn();
+}
+
+function load(series, name, isSample){
+  state.series=series; state.name=name; state.isSample=isSample; run();
+}
+
+function readFile(file){
+  if(!file) return;
+  if(file.size>60*1024*1024){ setStatus("That file is over 60 MB. Try exporting a single trip.", true); return; }
+  setStatus("Reading "+file.name+"…");
+  const fr=new FileReader();
+  fr.onload=()=>{
+    try{
+      const s=toSeries(String(fr.result));
+      const name=file.name.replace(/\.(csv|txt)$/i,"");
+      load(s, name, false);
+      const R=state.result;
+      setStatus("Loaded "+file.name+": "+s.t.length.toLocaleString()+" readings, "+U.dist(R.km)+" "+U.distUnit+".");
+    }catch(e){ setStatus(e.message||"I couldn't read that file. Is it a CSV export from your OBD2 app?", true); }
+  };
+  fr.onerror=()=>setStatus("The file couldn't be opened. Try saving it again.", true);
+  fr.readAsText(file);
+}
+
+$("file").addEventListener("change",e=>readFile(e.target.files[0]));
+const drop=$("drop");
+["dragenter","dragover"].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add("over");}));
+["dragleave","drop"].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove("over");}));
+drop.addEventListener("drop",e=>readFile(e.dataTransfer.files[0]));
+$("sampleBtn").addEventListener("click",()=>{ load(makeSample(),"Example drive",true); setStatus("Showing the example drive."); });
+$("engine").addEventListener("change",run);
+$("expected").addEventListener("change",run);
+// The "should get" target is kept in L/100 km and shown in the chosen units.
+let expL100=8.5;
+function showExpected(){ const v=U.econNum(expL100); $("expected").value=isFinite(v)?v.toFixed(1):""; }
+try{
+  const un=localStorage.getItem("nfc-units"); if(un) $("units").value=un;
+  const ex=parseFloat(localStorage.getItem("nfc-expL100")||localStorage.getItem("nfc-expected")); if(ex>=2&&ex<=40) expL100=ex;
+  const en=localStorage.getItem("nfc-engine"); if(en) $("engine").value=en;
+  const gb=localStorage.getItem("nfc-gearbox"); if(gb) $("gearbox").value=gb;
+}catch(e){}
+$("gearbox").addEventListener("change",()=>{ try{localStorage.setItem("nfc-gearbox",$("gearbox").value);}catch(e){} if(!isManual()) $("gearTile").classList.add("hidden"); else $("gearTile").classList.remove("hidden"); run(); });
+applyUnitLabels(); showExpected();
+$("expected").addEventListener("change",()=>{ const v=U.toL100(parseFloat($("expected").value)); if(v>=2&&v<=40){ expL100=v; try{localStorage.setItem("nfc-expL100",String(v));}catch(e){} } });
+$("units").addEventListener("change",()=>{
+  try{ localStorage.setItem("nfc-units",$("units").value); }catch(e){}
+  applyUnitLabels(); showExpected(); $("dashL100").value="";
+  ["gSpeed","gKm","gAvg"].forEach(id=>$(id).textContent="–");
+  run(); renderHistory(); if(typeof resetLiveChart==="function") resetLiveChart();
+});
+$("engine").addEventListener("change",()=>{ try{localStorage.setItem("nfc-engine",$("engine").value);}catch(e){} });
+
+// re-theme charts when the theme changes
+new MutationObserver(()=>renderCharts()).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
+try{ matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>renderCharts()); }catch(e){}
+
+/* ---------- Ask Claude ---------- */
+let sample=null, aborter=null;
+function tripSummary(){
+  const R=state.result; if(!R) return null;
+  const r=(x,d=1)=>isFinite(x)?+x.toFixed(d):null;
+  return {
+    vehicle:"Nissan Navara ute, "+R.engine+" engine",
+    example_data: state.isSample,
+    fuel_numbers_source: R.fuelSource==="sensor"?"engine fuel-rate sensor":R.fuelSource==="lambda"?"estimated from MAF air flow plus lambda (falls back to engine load when lambda reads 2.0 or more)":R.fuelSource==="maf"?"estimated from MAF air flow and engine load":"not available",
+    turbo_and_air:{max_boost_bar:r(R.maxBoost,2), avg_boost_bar_at_high_load:r(R.hiLoadBoost,2), max_intake_air_C_moving:r(R.maxIntake,0), max_fuel_rail_MPa:r(R.maxRail,1)},
+    hills: R.elev ? {source:R.elev.src==="gps"?"laptop location":"air pressure (rough)", climbed_m:Math.round(R.elev.climb), descended_m:Math.round(R.elev.drop), finish_vs_start_m:Math.round(R.elev.net)} : "not recorded",
+    engine_health: R.health ? {check_engine_light_on:!!R.health.mil, fault_codes:R.health.codes||[], km_since_codes_cleared:R.health.kmSinceClear??null, km_with_light_on:R.health.kmWithMil??null} : "not read on this drive",
+    expected_L_per_100km:R.expected,
+    answer_units: U.uk ? "UK: miles per gallon (imperial gallon = 4.546 L), mph and miles. Fuel amounts in litres. Convert the metric figures below." : "Metric: L/100 km, km/h, km.",
+    trip_in_answer_units:{distance:r(U.distNum(R.km),1)+" "+U.distUnit, economy:r(U.econNum(R.l100),1)+" "+U.econUnit, expected:r(U.econNum(R.expected),1)+" "+U.econUnit, avg_moving_speed:r(U.spdNum(R.avgSpeed),0)+" "+U.spdUnit, top_speed:r(U.spdNum(R.maxSpeed),0)+" "+U.spdUnit},
+    trip:{minutes:r(R.duration/60), km:r(R.km,2), litres:r(R.litres,2), L_per_100km:r(R.l100,2), avg_moving_speed_kmh:r(R.avgSpeed), top_speed_kmh:r(R.maxSpeed,0), stops:R.stops},
+    idle:{minutes:r(R.idleSec/60), litres:r(R.idleL,2), stops_over_1min:R.longIdles},
+    warm_up: R.warm ? {start_C:r(R.warm.startC,0), max_C:r(R.warm.maxC,0), minutes_to_60C:R.warm.at[60]!=null?r(R.warm.at[60]/60):null, minutes_to_70C:R.warm.at[70]!=null?r(R.warm.at[70]/60):null, minutes_to_80C:R.warm.at[80]!=null?r(R.warm.at[80]/60):null, minutes_to_85C:R.warm.at[85]!=null?r(R.warm.at[85]/60):null, settled_C_while_driving_after_warm_up:r(R.warm.settled,0), minutes_of_settled_driving:r(R.warm.settledMin,0), biggest_cool_down_while_driving_C:r(R.warm.dropAtSpeed,0), note:"Normal fully warm for Navara diesel is about 85-90 C; staying under 80 C after a long drive can mean a thermostat opening early"} : null,
+    cold_engine:{minutes_moving_below_70C:r(R.coldSec/60), minutes_to_reach_70C:R.warmAt!=null?r(R.warmAt/60):"never", max_coolant_C:isFinite(R.maxCoolant)?r(R.maxCoolant,0):null},
+    gear_changes: R.gears ? {gearbox:"6-speed manual (gear worked out from rpm and speed)", upshifts:R.gears.n, avg_upshift_rpm:r(R.gears.avgShift,0), upshifts_above_2500rpm:R.gears.late,
+      avg_upshift_rpm_from_gear:Object.fromEntries(R.gears.byGear.map((x,i)=>[String(i+1),r(x,0)])), minutes_in_gear:Object.fromEntries(R.gears.secs.map((x,i)=>[String(i+1),r(x/60,1)])),
+      minutes_above_2300rpm_when_next_gear_would_do:r(R.gears.lowSec/60,1), rough_extra_litres_from_high_revs:r(R.gears.lowL,2), advice_range_rpm:"1,600-2,200"} : (isManual()?"not enough data":"automatic gearbox"),
+    driving_style:{hard_accelerations:R.hardAccels, hard_brakes:R.hardBrakes, minutes_above_rpm:{rpm:R.hiRpm, minutes:r(R.hiRpmSec/60)}, minutes_labouring_low_rpm_high_load:r(R.lugSec/60), avg_load_pct_steady_70_100kmh:r(R.steadyLoad,0)},
+    fuel_by_situation_litres:{normal:r(R.normalL,2), idling:r(R.idleL,2), cold_engine:r(R.coldL,2), above_100kmh:r(R.fastL,2), hard_acceleration:r(R.hardL,2)},
+    estimated_extra_fuel_litres:{idle:r(R.extra.idle,2), cold:r(R.extra.cold,2), speed:r(R.extra.fast,2), hard_accel:r(R.extra.hard,2), total:r(R.extraTotal,2)},
+    L_per_100km_by_speed:Object.fromEntries(R.bands.map(b=>[b.label+" km/h", b.km>0.3?{L100:r(b.l100,1),km:r(b.km,1)}:null])),
+    readings_in_log:state.series.found,
+    app_findings:R.findings.map(f=>f.title),
+    saved_trip_history: history.slice(0,12).map(h=>({journey:h.note||null,date:h.date,stops:h.stops,avg_kmh:h.avgKmh,steady_load:h.steadyLoad,boost_high_load:h.hiLoadBoost,avg_upshift_rpm:h.avgShift,km:h.km,L100:h.l100,idle_min:h.idleMin,extra_L:h.extraL,start_C:h.startC,max_C:h.maxC,minutes_to_80C:h.warmMin,settled_C:h.settledC}))
+  };
+}
+async function ask(question){
+  if(!sample||!state.result) return;
+  if(aborter) aborter.abort();
+  aborter=new AbortController();
+  const out=$("answer"); out.textContent="Thinking…"; $("askState").textContent="";
+  $("explainBtn").disabled=true; $("askBtn").disabled=true;
+  const prompt = "You are a friendly, practical vehicle mechanic and fuel-economy coach. The driver is not technical. "+
+    "Below is a summary of one drive logged from the OBD2 port of their Nissan Navara ute (JSON). "+
+    "Always give speeds, distances and fuel economy in the units named in answer_units. "+
+    "Explain in plain, simple English. No jargon without a short explanation. Keep it under 300 words. Use short paragraphs or a short list; plain text only, no markdown headings or tables. "+
+    "If the data could point to a mechanical fault, say what to get checked, but don't alarm them. If something can't be told from this data, say so honestly. "+
+    (state.isSample?"Note: this is made-up example data, mention that briefly. ":"")+
+    "\n\nDRIVE DATA:\n"+JSON.stringify(tripSummary())+
+    "\n\nQUESTION: "+(question || "What happened on this drive, why did I use the fuel I did, and what are the 3 most useful things I could change to use less fuel?");
+  try{
+    const res = await sample(prompt,{signal:aborter.signal, onText:({text})=>{ out.textContent=text||"Thinking…"; }});
+    out.textContent = res.text || out.textContent;
+    if(res.truncated) $("askState").textContent="The answer was cut short.";
+    return res.text || null;
+  }catch(e){
+    if(e && e.name==="AbortError") return;
+    if(e && e.code==="not_granted"){ out.textContent=""; hideAsk("Asking Claude isn't available in this view."); }
+    else if(e && e.code==="rate_limited"){ out.textContent=(e.text||""); $("askState").textContent="Too many questions in a short time. Wait a minute and try again."; }
+    else { out.textContent=(e&&e.text)||""; $("askState").textContent="That didn't work. Try again in a moment."; }
+  }finally{ $("explainBtn").disabled=false; $("askBtn").disabled=false; }
+}
+function hideAsk(msg){ $("explainBtn").disabled=true; $("askBtn").disabled=true; $("askState").textContent=msg; }
+$("explainBtn").addEventListener("click",()=>ask(""));
+$("askBtn").addEventListener("click",()=>{ const q=$("question").value.trim(); if(!q){ $("question").focus(); return; } ask(q); });
+$("question").addEventListener("keydown",e=>{ if(e.key==="Enter" && (e.ctrlKey||e.metaKey)) $("askBtn").click(); });
+
+/* ---------- Trip history ---------- */
+let db=null, uid=null, history=[], histUnsub=null;
+function updateSaveBtn(){
+  const b=$("saveBtn");
+  b.disabled = !(db&&uid&&state.result&&!state.isSample&&state.result.km>0.2);
+  b.title = state.isSample ? "Load your own log to save it" : "";
+}
+function renderHistory(){
+  const box=$("tripCards"); box.replaceChildren();
+  const expA=U.toL100(parseFloat($("expected").value))||8.5;
+  if(!history.length){
+    box.append(el("p","muted",db?"No drives saved yet. Drives you record are saved here by themselves. A loaded log file can be added with Save to archive.":"The archive isn't available in this view."));
+    $("histChartBox").classList.add("hidden"); return;
+  }
+  $("histChartBox").classList.remove("hidden");
+  for(const h of history){
+    const start=new Date((h.savedAt||Date.now())-(h.minutes||0)*60000);
+    const cls=!isFinite(h.l100)?"":(h.l100>expA+0.3?" thirsty":(h.l100<=expA?" good":""));
+    const c=el("article","trip"+cls);
+    c.append(el("div","date",start.toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"long",year:"numeric"})));
+    c.append(el("div","time","Set off "+start.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})+" · "+fmt(h.minutes,0)+" min"));
+    const note=el("input","note"); note.type="text"; note.maxLength=120; note.value=h.note||""; note.placeholder="What journey was this? e.g. Home to the yard"; note.setAttribute("aria-label","What journey this was");
+    note.addEventListener("change",async()=>{ try{ await db.collection("data/users/"+uid).doc(h.id).update({note:note.value.trim()}); }catch(e){ $("histNote").textContent="Couldn't save the journey name. Try again."; } });
+    c.append(note);
+    const st=el("div","stats");
+    const stat=(v,u)=>{ const s=el("span"); s.append(el("b",null,v)," "+u); return s; };
+    st.append(stat(U.econ(h.l100),U.econUnit), stat(U.dist(h.km),U.distUnit), stat(fmt(h.idleMin,0),"min idling"), stat(fmt(h.extraL,2),"L extra fuel"));
+    c.append(st);
+    if(h.elevClimb!=null){ const n=h.elevNet||0; c.append(el("div","stats","Hills: climbed "+h.elevClimb+" m · down "+h.elevDrop+" m · "+(Math.abs(n)<10?"finished level":(n>0?"finished "+n+" m higher":"finished "+(-n)+" m lower")))); }
+    const row=el("div","row");
+    if(h.csvPath || h.cloud || h.explanation){ const op=el("button","primary","Open this drive"); op.type="button"; op.addEventListener("click",()=>openTrip(h)); row.append(op); }
+    const del=el("button",null,"Remove"); del.type="button"; let armed=false;
+    del.addEventListener("click",async()=>{
+      if(!armed){ armed=true; del.textContent="Tap again to remove"; setTimeout(()=>{ armed=false; del.textContent="Remove"; },4000); return; }
+      del.disabled=true; try{ await db.collection("data/users/"+uid).doc(h.id).delete(); if(h.cloud) seriesRef(h.id).delete().catch(()=>{}); }catch(e){ del.disabled=false; $("histNote").textContent="Couldn't remove that drive. Try again."; } });
+    row.append(del); c.append(row); box.append(c);
+  }
+  if(typeof Chart==="undefined") return;
+  const rows=[...history].reverse(); const ink=css("--muted"), grid=css("--line"), blue=css("--blue"), bad=css("--bad");
+  const exp=U.toL100(parseFloat($("expected").value))||8.5;
+  const o=baseOpts(null); o.parsing=true; o.plugins.legend.display=false;
+  o.scales={x:{ticks:{color:ink},grid:{display:false}},y:{title:{display:true,text:U.econUnit,color:ink},ticks:{color:ink},grid:{color:grid},beginAtZero:true}};
+  mk("cHist",{type:"bar",data:{labels:rows.map(h=>(h.date||"").slice(0,10)),datasets:[{data:rows.map(h=>{ const v=U.econNum(h.l100); return isFinite(v)?+v.toFixed(1):null; }),backgroundColor:rows.map(h=>alpha(h.l100>exp+1?bad:blue,.8)),borderRadius:4}]},options:o});
+}
+async function saveTrip(extra){
+  const R=state.result; if(!R||!db||!uid) return null;
+  const now=new Date();
+  const doc={name:state.name||"Trip", date:now.toISOString().slice(0,16).replace("T"," "), savedAt:now.getTime(), km:+R.km.toFixed(2), l100:isFinite(R.l100)?+R.l100.toFixed(2):null, litres:+R.litres.toFixed(2), idleMin:+(R.idleSec/60).toFixed(1), extraL:+R.extraTotal.toFixed(2), minutes:+(R.duration/60).toFixed(1), hardAccels:R.hardAccels, engine:R.engine};
+  if(R.warm){ doc.startC=R.warm.startC; doc.maxC=R.warm.maxC; doc.warmMin=R.warm.warmSec!=null?+(R.warm.warmSec/60).toFixed(1):null; if(isFinite(R.warm.settled)) doc.settledC=R.warm.settled; }
+  // engine readings kept with each drive, so good and bad drives can be compared later
+  const rr=(x,d)=>isFinite(x)?+(+x).toFixed(d):null;
+  Object.assign(doc,{avgKmh:rr(R.avgSpeed,1), stops:R.stops, hardBrakes:R.hardBrakes, hiRpmMin:rr(R.hiRpmSec/60,1), lugMin:rr(R.lugSec/60,1), fastKm:rr(R.fastKm,1), steadyLoad:rr(R.steadyLoad,0), maxBoost:rr(R.maxBoost,2), hiLoadBoost:rr(R.hiLoadBoost,2), maxIntake:rr(R.maxIntake,0), maxRail:rr(R.maxRail,1), avgShift:R.gears?rr(R.gears.avgShift,0):null, upshifts:R.gears?R.gears.n:null, fuelSource:R.fuelSource, elevClimb:R.elev?Math.round(R.elev.climb):null, elevDrop:R.elev?Math.round(R.elev.drop):null, elevNet:R.elev?Math.round(R.elev.net):null, elevSrc:R.elev?R.elev.src:null});
+  Object.assign(doc, extra||{});
+  try{ const ref=await db.collection("data/users/"+uid).add(doc); $("histNote").textContent="Saved. Only you can see your saved trips."; return ref.id; }
+  catch(e){ $("histNote").textContent = e&&e.code==="quota_exceeded" ? "Your trip list is full. Remove some old trips first." : "Couldn't save the trip. Try again."; return null; }
+}
+$("saveBtn").addEventListener("click",async()=>{
+  const b=$("saveBtn"); b.disabled=true;
+  const id=await saveTrip(); if(!id) b.disabled=false; else saveSeries(id, state.series);
+});
+/* Drive readings are also kept in your Claude account (private to you), so any device can open them. */
+function seriesCsv(s, maxRows){
+  const ix=downsample(s.t.length, maxRows||1800);
+  const r2=(v,d)=>isFinite(v)?String(+(+v).toFixed(d)):"";
+  return CSV_HEAD+ix.map(i=>[r2(s.t[i],1)].concat(KEYS.map(k=>r2(s[k][i],DIG[k]||2))).join(",")).join("\n")+"\n";
+}
+function seriesRef(id){ return db.collection("data/users/"+uid+"/x/series").doc(id); }
+async function snapData(ref){ const sn=await ref.get(); const ex=typeof sn.exists==="function"?sn.exists():sn.exists; return ex? sn.data() : null; }
+async function saveSeries(id, s){
+  if(!db||!uid||!id||!s) return false;
+  for(const rows of [1800,900,450]){
+    try{ await seriesRef(id).set({csv:seriesCsv(s,rows), rows}); await db.collection("data/users/"+uid).doc(id).update({cloud:true}); return true; }catch(e){}
+  }
+  return false;
+}
+async function syncOldDrives(){
+  // copy drives recorded on this laptop into your account, so the phone can open them too
+  if(!db||!uid||!live.desktop||!live.desktop.fs) return;
+  for(const h of history.slice()){
+    if(h.cloud || !h.csvPath) continue;
+    try{ const txt=await live.desktop.fs.readFile(h.csvPath,"utf8"); await saveSeries(h.id, toSeries(txt)); }catch(e){}
+  }
+}
+async function openTrip(h){
+  setView("trips");
+  let shown=false;
+  if(h.csvPath && live.desktop && live.desktop.fs){
+    try{ const txt=await live.desktop.fs.readFile(h.csvPath,"utf8"); load(toSeries(txt), h.name||"Trip", false); setStatus("Showing "+(h.name||"trip")+"."); shown=true; }
+    catch(e){}
+  }
+  if(!shown && h.cloud && db){
+    try{ const d=await snapData(seriesRef(h.id)); if(d&&d.csv){ load(toSeries(d.csv), h.name||"Trip", false); setStatus("Showing "+(h.name||"trip")+"."); shown=true; } }catch(e){}
+  }
+  if(!shown && (h.csvPath||h.cloud)) setStatus("Couldn't open that drive's readings on this device.", true);
+  if(h.explanation) $("answer").textContent=String(h.explanation);
+  $("tiles").scrollIntoView({behavior:"smooth",block:"start"});
+}
+
+/* ---------- Live connection (installed Windows app) ---------- */
+const live={desktop:null, proc:null, buf:"", drive:null, lastEngineWall:0, folder:null, wantRunning:false, sim:null, lastChart:0, psPath:null};
+const F8=KEYS;
+const CSV_HEAD="Time (s),"+KEYS.map(k=>COLS[k]).join(",")+"\n";
+function setChip(text, cls){ const c=$("liveChip"); c.textContent=text; c.className="chip "+(cls||""); }
+function setLiveMsg(t){ $("liveMsg").textContent=t; }
+function gauge(id,v,d){ $(id).textContent=(v==null||!isFinite(v))?"–":fmt(v,d); }
+function stamp(ms){ const d=new Date(ms), p=n=>String(n).padStart(2,"0"); return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+" "+p(d.getHours())+"."+p(d.getMinutes()); }
+function estLph(r){
+  if(isFinite(r.fuel)) return r.fuel;
+  return estFuelLph(r.maf, r.load, r.lambda, $("engine").value==="diesel");
+}
+function resetLiveChart(){
+  if(typeof Chart==="undefined") return;
+  const acc=css("--accent"), blue=css("--blue"), ink=css("--muted");
+  const o=baseOpts(U.spdUnit);
+  o.scales.y1={position:"right",title:{display:true,text:"L/h",color:ink},ticks:{color:ink},grid:{drawOnChartArea:false},beginAtZero:true};
+  mk("cLive",{type:"line",data:{datasets:[
+    {label:"Speed ("+U.spdUnit+")",data:[],borderColor:blue,backgroundColor:alpha(blue,.12),fill:true,borderWidth:1.6,pointRadius:0,yAxisID:"y"},
+    {label:"Fuel right now (L/h)",data:[],borderColor:acc,borderWidth:1.3,pointRadius:0,yAxisID:"y1"}
+  ]},options:o});
+  live.lastChart=0;
+}
+function pushLiveChart(x,v,f){
+  const c=charts.cLive; if(!c) return;
+  const a=c.data.datasets[0].data, b=c.data.datasets[1].data;
+  a.push({x,y:v}); b.push({x,y:isFinite(f)?f:null});
+  if(a.length>900){ a.shift(); b.shift(); }
+  const now=performance.now(); if(now-live.lastChart>700){ live.lastChart=now; c.update("none"); }
+}
+function renderHealth(h){
+  const p=$("healthLine"); p.replaceChildren();
+  const codes=Array.isArray(h.codes)?h.codes.map(String):[];
+  const bad=!!h.mil, warn=!bad&&codes.length>0;
+  p.append(el("span","pill "+(bad?"bad":warn?"warn":"good"), bad?"Check engine light ON":warn?"Fault codes stored":"No fault codes"));
+  let txt=" ";
+  if(codes.length) txt+="Codes: "+codes.join(", ")+". ";
+  if(isFinite(h.kmSinceClear)) txt+="Driven "+Math.round(U.distNum(Number(h.kmSinceClear))).toLocaleString()+" "+U.distUnit+" since codes were last cleared.";
+  p.append(document.createTextNode(txt));
+  if(codes.length){ const b=el("button",null,"Ask Claude what these mean"); b.type="button"; b.style.marginLeft="8px";
+    b.addEventListener("click",()=>{ ask("My Navara diesel has these OBD2 fault codes: "+codes.join(", ")+(bad?" and the check engine light is on":"")+". What does each one mean in plain words, how serious is it, could it affect fuel use, and what should I ask a mechanic to check?"); setView("trips"); $("answer").scrollIntoView({behavior:"smooth",block:"center"}); });
+    p.append(b); }
+}
+function newDrive(t){ return {t0:t, wallStart:Date.now(), s:emptySeries(), last:{}, km:0, L:0, lastT:null, csvPath:null, csvLines:[], csvReady:false, csvBusy:false, sim:!!live.sim}; }
+
+function clock(sec){ const m=Math.floor(sec/60), s=Math.floor(sec%60); return m+":"+String(s).padStart(2,"0"); }
+function showWarm(d, t, c){
+  if(isFinite(c)){ if(d.warmStartC==null) d.warmStartC=c; d.warmMax=Math.max(d.warmMax||-Infinity,c); if(d.warmAt==null && c>=WARM_FULL) d.warmAt=t-d.t0; }
+  const el2=$("gWarm"), k=$("gWarmK"), u=$("gWarmU");
+  if(d.warmStartC==null){ el2.textContent="–"; return; }
+  if(d.warmStartC>=WARM_FULL){ k.textContent="Warm-up"; el2.textContent="Warm"; u.textContent="top "+fmt(d.warmMax,0)+" °C"; return; }
+  if(d.warmAt!=null){ k.textContent="Warm (80 °C) after"; el2.textContent=clock(d.warmAt); u.textContent="top "+fmt(d.warmMax,0)+" °C"; }
+  else { k.textContent="Warming up to 80 °C"; el2.textContent=clock(t-d.t0); u.textContent="from "+fmt(d.warmStartC,0)+" °C"; }
+}
+const gearLive={g:0, n:0};
+function showGear(rpm, v, ld){
+  if(!isManual()){ $("gearTile").classList.add("hidden"); return; }
+  $("gearTile").classList.remove("hidden");
+  const g=gearOf(rpm, v);
+  if(g===gearLive.g) gearLive.n++; else { gearLive.g=g; gearLive.n=1; }
+  const stable = g && gearLive.n>=2;
+  $("gGear").textContent = stable ? String(g) : (v>=6 ? "–" : "N");
+  const nx=nextGearRpm(g, rpm);
+  const up = stable && rpm>=SHIFT_AT && nx>=SHIFT_MIN_NEXT && !(ld>=80);
+  const sh=$("gShift"); sh.textContent = up ? "Change up ↑" : "";
+  paint("gGear", stable ? (up?0.45:1) : null);
+  $("gearTile").classList.toggle("shift", up);
+}
+/* Dial colours: red when it's costing fuel, through amber, to green when it's good. score 0 = really bad, 1 = good. */
+function expL(){ return U.toL100(parseFloat($("expected").value))||8.5; }
+function lin(x,bad,good){ return isFinite(x)? clamp((x-bad)/(good-bad),0,1) : null; }
+function paint(id,score){
+  const e=typeof id==="string"?$(id):id; if(!e) return;
+  if(score==null||!isFinite(score)){ e.style.color=""; return; }
+  const hue = score<0.5 ? score*2*38 : 38+(score-0.5)*2*84;
+  const dark = css("--bg").toLowerCase()==="#0f1418";
+  e.style.color="hsl("+hue.toFixed(0)+","+(dark?"75%,58%":"80%,38%")+")";
+}
+function paintBoard(r,lph){
+  const v=r.speed, exp=expL();
+  paint("gSpeed", lin(v,125,95));
+  let rs=null; if(isFinite(r.rpm)){ rs = !(v>=3) ? 1 : (r.rpm<1300 ? lin(r.rpm,1000,1300) : lin(r.rpm,3200,2200)); }
+  paint("gRpm", rs);
+  const c=r.coolant; paint("gTemp", !isFinite(c)?null:(c>100? lin(c,108,100) : lin(c,50,80)));
+  let fs=null; if(isFinite(lph)){ fs = !(v>=3) ? (lph>0.3?0.25:1) : lin(lph/v*100, exp*1.8, exp*0.85); }
+  paint("gFuel", fs);
+  if(isFinite(r.intake)) paint("gIntake", lin(r.intake,70,45));
+  // turbo: when the engine is working hard, it should push 0.9 bar or more
+  if(isFinite(r.map)){ const bst=Math.max(0,(r.map-BARO)/100); paint("gBoost", !(v>=3) ? 1 : (r.load>=70 ? lin(bst,0.4,0.9) : 1)); }
+  paint("gWarm", isFinite(c) ? lin(c,50,80) : null);
+}
+function onRow(row){
+  const r={}; F8.forEach(k=>{ const v=row[k]; r[k]=(typeof v==="number"&&isFinite(v))?v:NaN; });
+  const engineOn=r.rpm>300;
+  let d=live.drive;
+  if(!d && engineOn){
+    d=live.drive=newDrive(row.t); d.phone=!!phone.run; startCsv(d); resetLiveChart();
+    setChip("Recording drive","on"); setLiveMsg(d.sim?"Playing the example drive at high speed.":"Recording. Just drive; everything saves itself.");
+  }
+  const lph=estLph(r);
+  gauge("gSpeed",U.spdNum(r.speed),0); gauge("gRpm",r.rpm,0); gauge("gFuel",lph,1);
+  if(isFinite(r.map)) gauge("gBoost",Math.max(0,(r.map-BARO)/100),2);
+  if(isFinite(r.intake)) gauge("gIntake",r.intake,0);
+  if(isFinite(r.coolant)) gauge("gTemp",r.coolant,0);
+  showGear(r.rpm, r.speed, r.load);
+  paintBoard(r, lph);
+  if(!d) return;
+  showWarm(d, row.t, r.coolant);
+  if(engineOn) live.lastEngineWall=Date.now();
+  F8.forEach(k=>{ if(isFinite(r[k])) d.last[k]=r[k]; });
+  const t=row.t-d.t0;
+  const dt=d.lastT==null?0:clamp(t-d.lastT,0,5); d.lastT=t;
+  const v=isFinite(d.last.speed)?d.last.speed:0;
+  d.km+=v/3600*dt; if(isFinite(lph)) d.L+=lph/3600*dt;
+  d.s.t.push(t); F8.forEach(k=>d.s[k].push(k in d.last?d.last[k]:NaN));
+  gauge("gKm",U.distNum(d.km),1); $("gAvg").textContent=d.km>0.3?U.econ(d.L/d.km*100):"–"; paint("gAvg", d.km>0.3? lin(d.L/d.km*100, expL()*1.3, expL()) : null);
+  if(!d.sim) d.csvLines.push([t.toFixed(1)].concat(F8.map(k=>k in d.last?(+d.last[k]).toFixed(DIG[k]||2):"")).join(","));
+  pushLiveChart(t/60, U.spdNum(v), lph);
+}
+
+async function startCsv(d){
+  const fs=live.desktop&&live.desktop.fs; if(d.sim||!fs||!live.folder) return;
+  d.csvPath=live.folder+"\\drives\\Drive "+stamp(d.wallStart)+".csv";
+  try{ await fs.mkdir(live.folder+"\\drives",{recursive:true}); await fs.writeFile(d.csvPath,CSV_HEAD,"utf8"); d.csvReady=true; }
+  catch(e){ d.csvPath=null; setLiveMsg("Recording, but the drive file couldn't be created: "+e.message); }
+}
+async function flushCsv(d){
+  if(!d||!d.csvPath||!d.csvReady||d.csvBusy||!d.csvLines.length) return;
+  d.csvBusy=true;
+  const lines=d.csvLines.splice(0);
+  try{ await live.desktop.fs.appendFile(d.csvPath,lines.join("\n")+"\n","utf8"); }
+  catch(e){ d.csvLines.unshift(...lines); }
+  d.csvBusy=false;
+}
+setInterval(()=>flushCsv(live.drive),5000);
+setInterval(()=>{ if(live.drive && !live.drive.sim && Date.now()-live.lastEngineWall>45000) finishDrive(); },5000);
+
+async function notify(body){
+  try{
+    const dk=live.desktop; if(!dk||!dk.notification) return;
+    if((await dk.permissions.state("notifications"))==="granted") await dk.notification.show({body:body.slice(0,300)});
+  }catch(e){}
+}
+
+async function finishDrive(){
+  const d=live.drive; if(!d) return; live.drive=null;
+  setChip(d.sim?"Test finished":"Engine off","wait");
+  for(let i=0;i<50&&d.csvBusy;i++) await new Promise(r=>setTimeout(r,100));
+  await flushCsv(d);
+  if(d.s.t.length<20 || d.km<0.2){ setLiveMsg("That engine run was too short to count as a drive."); return; }
+  let s;
+  try{ s=finishSeries(Object.assign({},d.s,{t:d.s.t.slice()}),{},Object.assign({},COLS)); s.health=d.sim?null:live.health; }
+  catch(e){ setLiveMsg("The drive had no speed readings, so it couldn't be analysed."); return; }
+  const name=d.sim?"Test drive":"Drive "+stamp(d.wallStart);
+  load(s,name,d.sim);
+  const R=state.result;
+  setStatus((d.sim?"Test drive":"Your drive")+" finished: "+U.dist(R.km)+" "+U.distUnit+". The analysis is below.");
+  let id=null;
+  if(!d.sim){ id=await saveTrip({csvPath:d.csvPath||null, source:d.phone?"phone":"live"}); if(id) saveSeries(id, s); }
+  setLiveMsg("Drive finished. Claude is writing an explanation in Trips…");
+  setView("trips");
+  const text=await ask("");
+  if(text && id && db){ try{ await db.collection("data/users/"+uid).doc(id).update({explanation:text.slice(0,20000)}); }catch(e){} }
+  if(text && d.csvPath){ try{ await live.desktop.fs.writeFile(d.csvPath.replace(/\.csv$/i," - explanation.txt"),text,"utf8"); }catch(e){} }
+  if(!d.sim) notify("Drive saved: "+U.dist(R.km)+" "+U.distUnit+(isFinite(R.l100)?" at "+U.econ(R.l100)+" "+U.econUnit:"")+". Open Navara Fuel Coach to see what happened and why.");
+  const on=live.proc||phone.run;
+  setLiveMsg(d.sim?"Test finished. The results are below.":"Drive saved"+(d.csvPath?" in Documents\\Navara Fuel Coach\\drives":" to your trips")+"."+(on?" Waiting for the next drive.":""));
+  if(!d.sim) setChip(on?"Waiting for engine":"Not connected","wait");
+  else setChip(on?"Waiting for engine":"Not connected", on?"wait":"");
+}
+
+function handleLine(line){
+  let m; try{ m=JSON.parse(line); }catch(e){ return; }
+  if(m.type==="data") onRow(m);
+  else if(m.type==="health"){ live.health=m; renderHealth(m); }
+  else if(m.type==="connected"){ setChip(live.drive?"Recording drive":"Engine on","on"); setLiveMsg("Connected to "+String(live.readerName||"your reader")+" ("+String(m.reader||"OBD2")+"). The engine is answering."); }
+  else if(m.type==="status"){
+    const map={connecting:["Connecting","wait"],no_reader:["Waiting for reader","wait"],reader:["Reader connected","wait"],no_ecu:["Engine off","wait"],lost:["Connection lost","off"],error:["Problem","off"]};
+    const s=map[m.state]||["Working","wait"];
+    if(!live.drive || m.state==="lost") setChip(s[0],s[1]);
+    if(!live.drive) setLiveMsg(String(m.msg||""));
+  }
+}
+function psArgs(extra){ return ["-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",live.psPath].concat(extra); }
+async function readConfig(){ try{ return JSON.parse(await live.desktop.fs.readFile(live.folder+"\\config.json","utf8")); }catch(e){ return {}; } }
+async function writeConfig(c){ try{ await live.desktop.fs.writeFile(live.folder+"\\config.json",JSON.stringify(c,null,2),"utf8"); }catch(e){} }
+function runScan(){
+  const dk=live.desktop; if(live.scanProc) return;
+  $("pickBox").classList.remove("hidden"); $("pickList").replaceChildren(); $("pickNote").textContent="Searching for about 10 seconds…";
+  $("rescanBtn").disabled=true;
+  setChip("Searching for reader","wait"); setLiveMsg("Searching for Bluetooth readers nearby…");
+  const found=[]; let buf="";
+  const p=dk.childProcess.spawn("powershell.exe",psArgs(["-Mode","scan","-ScanSeconds","10"]));
+  live.scanProc=p;
+  p.stdout.on("data",chunk=>{ buf+=chunk; let i; while((i=buf.indexOf("\n"))>=0){ const line=buf.slice(0,i).trim(); buf=buf.slice(i+1); let m; try{ m=JSON.parse(line); }catch(e){ continue; } if(m.type==="device") found.push(m); else if(m.type==="status"&&m.state==="error") $("pickNote").textContent=String(m.msg||""); } });
+  p.on("error",e=>{ $("pickNote").textContent="Couldn't search: "+e.message; });
+  p.on("exit",()=>{
+    live.scanProc=null; $("rescanBtn").disabled=false;
+    found.sort((a,b)=>(b.likely-a.likely)||(b.rssi-a.rssi));
+    const likely=found.filter(d=>d.likely);
+    if(likely.length===1 && likely[0].rssi>-85){ chooseReader(likely[0]); return; }
+    showPick(found);
+  });
+}
+function showPick(found){
+  const L=$("pickList"); L.replaceChildren();
+  if(!found.length){ $("pickNote").textContent="No Bluetooth readers found. Check the reader's light is on, then press Search again."; setChip("No reader found","off"); return; }
+  $("pickNote").textContent="Readers that look like OBD2 readers are listed first. A smaller signal number (like −50) means closer.";
+  setChip("Pick your reader","wait"); setLiveMsg("Pick your reader from the list.");
+  for(const d of found){
+    const b=el("button",d.likely?"primary":null,(d.name||"Unnamed device")+" · signal "+d.rssi);
+    b.type="button"; b.addEventListener("click",()=>chooseReader(d)); L.append(b);
+  }
+}
+async function chooseReader(d){
+  $("pickBox").classList.add("hidden");
+  const cfg=await readConfig(); cfg.address=String(d.address); cfg.name=String(d.name||"OBD2 reader"); await writeConfig(cfg);
+  live.address=cfg.address; live.readerName=cfg.name;
+  $("changeReader").classList.remove("hidden"); $("probeBtn").classList.remove("hidden");
+  spawnReader();
+}
+function spawnReader(){
+  const dk=live.desktop; setChip("Connecting","wait");
+  const p=dk.childProcess.spawn("powershell.exe",psArgs(["-Mode","run","-Address",live.address]));
+  live.proc=p; live.buf="";
+  p.stdout.on("data",chunk=>{ live.buf+=chunk; let i; while((i=live.buf.indexOf("\n"))>=0){ const line=live.buf.slice(0,i).trim(); live.buf=live.buf.slice(i+1); if(line) handleLine(line); } });
+  p.stderr.on("data",c=>console.warn(c));
+  p.on("error",e=>{ setChip("Can't start reader","off"); setLiveMsg("The reader program couldn't start: "+e.message); });
+  p.on("exit",()=>{ if(live.proc===p) live.proc=null; if(live.wantRunning) setTimeout(()=>{ if(live.wantRunning && !live.proc && live.address && !live.scanProc) spawnReader(); },5000); });
+}
+async function startLive(){
+  const dk=live.desktop; if(!dk||!dk.childProcess) return;
+  live.wantRunning=true;
+  $("liveStart").classList.add("hidden"); $("liveStop").classList.remove("hidden");
+  try{
+    const home=await dk.os.homedir();
+    live.folder=home+"\\Documents\\Navara Fuel Coach";
+    await dk.fs.mkdir(live.folder,{recursive:true});
+    const res=await fetch("obd-reader.ps1.txt",{cache:"no-store"});
+    if(!res.ok) throw new Error("the reader program couldn't be downloaded");
+    live.psPath=live.folder+"\\obd-reader.ps1";
+    await dk.fs.writeFile(live.psPath,await res.text(),"utf8");
+    const cfg=await readConfig();
+    if(cfg.cal && isFinite(cfg.cal.factor)){ cal.factor=cfg.cal.factor; cal.n=cfg.cal.n||0; try{ localStorage.setItem("nfc-cal",JSON.stringify(cal)); }catch(e){} run(); pushCal(); }
+    live.started=true; if(history.length && !live.synced){ live.synced=true; syncOldDrives(); }
+    if(cfg.address){ live.address=cfg.address; live.readerName=cfg.name; $("changeReader").classList.remove("hidden"); $("probeBtn").classList.remove("hidden"); spawnReader(); }
+    else runScan();
+  }catch(e){
+    live.wantRunning=false; setChip("Can't start","off");
+    setLiveMsg("Couldn't start the live connection: "+(e&&e.message||e));
+    $("liveStop").classList.add("hidden"); $("liveStart").classList.remove("hidden");
+  }
+}
+function stopLive(){
+  const wasPhone=phone.run;
+  live.wantRunning=false;
+  if(live.proc){ live.proc.kill().catch(()=>{}); live.proc=null; }
+  if(wasPhone){ phoneStop(); try{ localStorage.removeItem("nfc-phone-dev"); }catch(e){} }
+  if(live.drive && !live.drive.sim) finishDrive();
+  setChip("Stopped",""); setLiveMsg(wasPhone?"Stopped. It won't reconnect by itself until you press Connect with Bluetooth again.":"Live connection stopped. Press Connect to start again.");
+  $("liveStop").classList.add("hidden"); $(wasPhone?"phoneBtn":"liveStart").classList.remove("hidden");
+}
+function stopSim(){ if(live.sim){ clearInterval(live.sim); live.sim=null; } if(live.drive&&live.drive.sim) live.drive=null; $("simBtn").textContent="Test without the car"; }
+$("simBtn").addEventListener("click",()=>{
+  if(live.sim){ stopSim(); setLiveMsg("Test stopped."); setChip(live.proc?"Waiting for engine":"Not connected",live.proc?"wait":""); return; }
+  if(live.drive){ setLiveMsg("A real drive is recording. The test can run after it ends."); return; }
+  const s=makeSample(); let i=0; const t0=Date.now()/1000;
+  $("simBtn").textContent="Stop test";
+  live.sim=setInterval(()=>{
+    for(let k=0;k<4&&i<s.t.length;k++,i++){ const row={t:t0+s.t[i]}; F8.forEach(f=>row[f]=s[f][i]); onRow(row); }
+    if(i>=s.t.length){ clearInterval(live.sim); finishDrive().finally(()=>{ live.sim=null; $("simBtn").textContent="Test without the car"; }); }
+  },50);
+});
+function showPerm(msg){ $("permBox").classList.remove("hidden"); $("liveStart").classList.add("hidden"); if(msg) $("permMsg").textContent=msg; setChip("Not connected","wait"); }
+function hidePerm(){ $("permBox").classList.add("hidden"); }
+async function askPermission(){
+  const b=$("permBtn"); b.disabled=true;
+  try{
+    const r=await live.desktop.permissions.request(["full-access","notifications"]);
+    if(r["full-access"]==="granted"){ hidePerm(); startLive(); return true; }
+    showPerm("It wasn't allowed. Press the button again and choose Allow. Nothing in the truck is changed; it only reads data.");
+  }catch(e){ showPerm("Couldn't ask for permission ("+String(e&&e.message||e)+"). Press the button to try again."); }
+  finally{ b.disabled=false; }
+  return false;
+}
+$("permBtn").addEventListener("click",askPermission);
+$("liveStart").addEventListener("click",async()=>{
+  let st="prompt"; try{ st=await live.desktop.permissions.state("full-access"); }catch(e){}
+  if(st==="granted") startLive(); else askPermission();
+});
+$("liveStop").addEventListener("click",stopLive);
+$("rescanBtn").addEventListener("click",()=>runScan());
+$("probeBtn").addEventListener("click",async()=>{
+  const dk=live.desktop; if(!dk||!dk.childProcess||!live.address||live.probeProc) return;
+  if(live.drive && !live.drive.sim){ setLiveMsg("A drive is recording. Park, switch the engine off and on again, then try once the drive has saved."); return; }
+  const b=$("probeBtn"); b.disabled=true;
+  live.wantRunning=false; if(live.proc){ live.proc.kill().catch(()=>{}); live.proc=null; }
+  setChip("Searching for dash data","wait"); setLiveMsg("Starting the search. Keep the engine running and the car parked. It takes 2 to 5 minutes.");
+  await new Promise(r=>setTimeout(r,2000));
+  const logFile=live.folder+"\\dash-search "+stamp(Date.now())+".txt";
+  let buf="";
+  const p=dk.childProcess.spawn("powershell.exe",psArgs(["-Mode","probe","-Address",live.address,"-LogFile",logFile]));
+  live.probeProc=p;
+  const done=(msg)=>{ live.probeProc=null; b.disabled=false; setLiveMsg(msg); live.wantRunning=true; if(!live.proc) spawnReader(); };
+  p.stdout.on("data",chunk=>{ buf+=chunk; let i; while((i=buf.indexOf("\n"))>=0){ const line=buf.slice(0,i).trim(); buf=buf.slice(i+1); let m; try{ m=JSON.parse(line); }catch(e){ continue; }
+    if(m.type==="probe") setLiveMsg("Dash data search: "+String(m.msg||"").trim());
+    else if(m.type==="probe_done"){ setChip(m.ok?"Search finished":"Search stopped", m.ok?"on":"off"); live.probeDoneMsg = m.ok ? "Search finished. The results are saved in Documents\\Navara Fuel Coach. Tell Claude in the chat: dash search done." : "The search stopped early. The details are saved in Documents\\Navara Fuel Coach."; }
+    else if(m.type==="status" && m.msg) setLiveMsg("Dash data search: "+String(m.msg)); } });
+  p.on("error",e=>done("The search couldn't start: "+e.message));
+  p.on("exit",()=>done(live.probeDoneMsg||"The search ended."));
+});
+$("changeReader").addEventListener("click",async()=>{
+  if(live.drive && !live.drive.sim){ setLiveMsg("A drive is recording. Change the reader after it ends."); return; }
+  live.wantRunning=false; if(live.proc){ live.proc.kill().catch(()=>{}); live.proc=null; }
+  const cfg=await readConfig(); delete cfg.address; delete cfg.name; await writeConfig(cfg);
+  live.address=null; live.wantRunning=true; runScan();
+});
+$("installBtn").addEventListener("click",async()=>{
+  try{ const r=await live.desktop.install.request(); if(r==="installed") setLiveMsg("Installing. When it's done, open Navara Fuel Coach from the Start menu."); }
+  catch(e){ setLiveMsg("The install didn't work: "+e.message); }
+});
+function drawIcon(){
+  const c=document.createElement("canvas"); c.width=c.height=256; const g=c.getContext("2d");
+  g.fillStyle="#172029"; g.beginPath(); if(g.roundRect) g.roundRect(0,0,256,256,56); else g.rect(0,0,256,256); g.fill();
+  g.lineCap="round"; g.lineWidth=22;
+  g.strokeStyle="#2a3541"; g.beginPath(); g.arc(128,150,82,Math.PI*0.8,Math.PI*2.2); g.stroke();
+  g.strokeStyle="#f0a04b"; g.beginPath(); g.arc(128,150,82,Math.PI*0.8,Math.PI*1.55); g.stroke();
+  g.strokeStyle="#e6ebf0"; g.lineWidth=12; g.beginPath(); g.moveTo(128,150); g.lineTo(128+70*Math.cos(Math.PI*1.55),150+70*Math.sin(Math.PI*1.55)); g.stroke();
+  g.fillStyle="#e6ebf0"; g.beginPath(); g.arc(128,150,15,0,Math.PI*2); g.fill();
+  return c.toDataURL("image/png");
+}
+/* ---------- Live connection straight from a phone (Chrome on Android) using Web Bluetooth ---------- */
+/* Same steps as the laptop's reader program: read-only OBD2 requests, nothing is ever changed in the truck. */
+const phone={gen:0, run:false, dev:null, w:null, n:null, rx:"", kick:null, wake:null, isCan:false, gone:false};
+const P_SVCS=[0xfff0,0xffe0,0x18f0,"e7810a71-73ae-499d-8c15-faa9aef0c3f2",0xff12];
+const P_PREF=["fff0","ffe0","18f0","e781"];
+const P_NAMES={"0D":"speed","0C":"rpm","04":"load","11":"throttle","10":"maf","5E":"fuel","05":"coolant","0F":"intake","0B":"map","23":"rail","24":"lambda","33":"baro"};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function pEmit(o){ if(phone.run) handleLine(JSON.stringify(o)); }
+function phoneCan(){ return !!(navigator.bluetooth && navigator.bluetooth.requestDevice); }
+async function pOpen(){
+  phone.gone=false;
+  const server=await phone.dev.gatt.connect();
+  let svcs=await server.getPrimaryServices();
+  const rank=s=>{ const u=String(s.uuid).toLowerCase(); const i=P_PREF.findIndex(p=>u.includes(p)); return i<0?99:i; };
+  svcs=svcs.slice().sort((a,b)=>rank(a)-rank(b));
+  for(const svc of svcs){
+    if(/^0000180[01af]-/.test(String(svc.uuid))) continue;
+    let chars; try{ chars=await svc.getCharacteristics(); }catch(e){ continue; }
+    const n=chars.find(c=>c.properties.notify||c.properties.indicate), w=chars.find(c=>c.properties.write||c.properties.writeWithoutResponse);
+    if(n && w){
+      try{ await n.startNotifications(); }catch(e){ continue; }
+      if(phone.n) try{ phone.n.removeEventListener("characteristicvaluechanged",pOnRx); }catch(e){}
+      n.addEventListener("characteristicvaluechanged",pOnRx);
+      phone.n=n; phone.w=w; return true;
+    }
+  }
+  return false;
+}
+function pOnRx(e){ phone.rx+=new TextDecoder().decode(e.target.value); const k=phone.kick; if(k&&phone.rx.includes(">")){ phone.kick=null; k(); } }
+async function pSend(cmd, ms=2000){
+  if(phone.gone) throw new Error("Reader disconnected");
+  phone.rx="";
+  const data=new TextEncoder().encode(cmd+"\r");
+  if(phone.w.properties.writeWithoutResponse && phone.w.writeValueWithoutResponse) await phone.w.writeValueWithoutResponse(data);
+  else if(phone.w.writeValueWithResponse) await phone.w.writeValueWithResponse(data);
+  else await phone.w.writeValue(data);
+  if(!phone.rx.includes(">")) await new Promise(r=>{ phone.kick=r; setTimeout(()=>{ if(phone.kick===r) phone.kick=null; r(); },ms); });
+  return phone.rx.replace(/>/g,"").replace(/\0/g,"").trim();
+}
+async function pQuery(code, ms=1500){
+  const r=await pSend("01"+code, ms);
+  for(const raw of r.split(/[\r\n]+/)){
+    const line=raw.replace(/[^0-9A-Fa-f]/g,"").toUpperCase(); const i=line.indexOf("41"+code);
+    if(i>=0){ const hex=line.slice(i+4); const n=Math.floor(hex.length/2); if(n<1) continue; const b=[]; for(let k=0;k<n;k++) b.push(parseInt(hex.substr(k*2,2),16)); return {ok:true, bytes:b}; }
+  }
+  return {ok:false, raw:r};
+}
+function pDecode(code, b){
+  const a=b[0], c=b.length>1?b[1]:0;
+  switch(code){
+    case "0D": return a; case "0C": return (a*256+c)/4; case "04": case "11": return a*100/255;
+    case "10": return (a*256+c)/100; case "5E": return (a*256+c)/20; case "05": case "0F": return a-40;
+    case "0B": case "33": return a; case "23": return (a*256+c)*10/1000; case "24": return (a*256+c)*2/65536;
+  }
+  return null;
+}
+async function pSupported(){
+  const sup={};
+  for(const base of [0,0x20,0x40]){
+    const q=await pQuery(base.toString(16).toUpperCase().padStart(2,"0"),4000);
+    if(!q.ok || q.bytes.length<4) break;
+    for(let i=0;i<32;i++){ if((q.bytes[Math.floor(i/8)]>>(7-i%8))&1) sup[(base+i+1).toString(16).toUpperCase().padStart(2,"0")]=true; }
+  }
+  return sup;
+}
+async function pDtcs(){
+  const r=await pSend("03",5000); const codes=[]; const lines=r.split(/[\r\n]+/).map(x=>x.trim()).filter(Boolean); const chunks=[];
+  if(phone.isCan){
+    let hex=""; for(const l of lines){ if(/^[0-9A-Fa-f]{3}$/.test(l)) continue; hex+=l.replace(/^\d+:/,"").replace(/[^0-9A-Fa-f]/g,""); }
+    hex=hex.toUpperCase(); const i=hex.indexOf("43"); if(i>=0){ let d=hex.slice(i+2); if(d.length>=2) d=d.slice(2); chunks.push(d); }
+  } else { for(const l of lines){ const h=l.replace(/[^0-9A-Fa-f]/g,"").toUpperCase(); const i=h.indexOf("43"); if(i>=0) chunks.push(h.slice(i+2)); } }
+  for(const d of chunks) for(let k=0;k+4<=d.length;k+=4){ const w=d.substr(k,4); if(w==="0000") continue; const b1=parseInt(w.substr(0,2),16); const code="PCBU"[b1>>6]+((b1>>4)&3)+w.slice(1); if(!codes.includes(code)) codes.push(code); }
+  return codes;
+}
+async function pHealth(sup){
+  const h={type:"health", mil:false, dtcCount:0};
+  let q=await pQuery("01",2000); if(q.ok){ h.mil=(q.bytes[0]&0x80)!==0; h.dtcCount=q.bytes[0]&0x7F; }
+  if(sup["21"]){ q=await pQuery("21"); if(q.ok&&q.bytes.length>=2) h.kmWithMil=q.bytes[0]*256+q.bytes[1]; }
+  if(sup["30"]){ q=await pQuery("30"); if(q.ok) h.warmupsSinceClear=q.bytes[0]; }
+  if(sup["31"]){ q=await pQuery("31"); if(q.ok&&q.bytes.length>=2) h.kmSinceClear=q.bytes[0]*256+q.bytes[1]; }
+  h.codes=await pDtcs(); pEmit(h);
+}
+async function phoneLoop(){
+  const my=++phone.gen; const alive=()=>phone.run && my===phone.gen;
+  while(alive()){
+    pEmit({type:"status",state:"connecting",msg:"Connecting to your OBD2 reader…"});
+    let ok=false; try{ ok=await pOpen(); }catch(e){ ok=false; }
+    if(!alive()) break;
+    if(!ok){ try{ phone.dev.gatt.disconnect(); }catch(e){} pEmit({type:"status",state:"no_reader",msg:"Can't reach the reader yet. Make sure it's plugged in, the key is on, and the phone is in the truck."}); await sleep(5000); continue; }
+    try{
+      let r=await pSend("ATZ",3000); if(!/ELM|OBD|v\d/.test(r)) r=await pSend("ATI",2000);
+      const readerId=r.replace(/^\s*AT[ZI]\s*/,"").replace(/\s+/g," ").trim()||"OBD2 reader";
+      for(const c of ["ATE0","ATL0","ATS0","ATH0","ATAT1","ATSP0"]) await pSend(c,1500);
+      pEmit({type:"status",state:"reader",msg:"Reader connected ("+readerId+"). Start the engine."});
+      let sup=null;
+      while(!sup && alive()){
+        const q=await pQuery("00",12000);
+        if(q.ok) sup=await pSupported();
+        else { pEmit({type:"status",state:"no_ecu",msg:"Reader connected. Waiting for the engine to start."}); await sleep(3000); }
+      }
+      if(!alive()) break;
+      const fast=["0D","0C","04","10","5E","0B","24"].filter(c=>sup[c]), slow=["05","0F","11","23","33"].filter(c=>sup[c]);
+      const dp=await pSend("ATDPN",1500); phone.isCan=/[6-9A-C]\s*$/.test(dp);
+      pEmit({type:"connected", reader:readerId, protocol:dp, supported:Object.keys(sup).sort()});
+      try{ await pHealth(sup); }catch(e){}
+      let cycle=0, fails=0;
+      while(alive()){
+        if(cycle>0 && cycle%600===0){ try{ await pHealth(sup); }catch(e){} }
+        const row={type:"data", t:Date.now()/1000}; const list=fast.concat(cycle%5===0?slow:[]); let got=0;
+        for(const c of list){ const q=await pQuery(c,1200); if(q.ok){ const v=pDecode(c,q.bytes); if(v!=null&&isFinite(v)){ row[P_NAMES[c]]=Math.round(v*100)/100; got++; } } }
+        if(got===0){ fails++; if(phone.gone) throw new Error("Reader disconnected"); if(fails>=3){ pEmit({type:"status",state:"no_ecu",msg:"The engine isn't answering. It's probably switched off."}); await sleep(2000); } if(fails>=20) throw new Error("No answer for a while"); }
+        else { fails=0; const G=phone.geo; if(G && Date.now()-G.at<15000){ row.lat=G.lat; row.lon=G.lon; if(G.alt!=null) row.alt=G.alt; } pEmit(row); }
+        cycle++;
+      }
+    }catch(e){
+      if(!alive()) break;
+      pEmit({type:"status",state:"lost",msg:"Lost the connection to the reader: "+(e&&e.message||e)});
+      try{ phone.dev.gatt.disconnect(); }catch(x){}
+      await sleep(3000);
+    }
+  }
+  if(my===phone.gen){ try{ phone.dev && phone.dev.gatt.disconnect(); }catch(e){} }
+}
+async function keepAwake(){
+  try{ if(phone.run && navigator.wakeLock && document.visibilityState==="visible" && !phone.wake){ phone.wake=await navigator.wakeLock.request("screen"); phone.wake.addEventListener("release",()=>{ phone.wake=null; }); } }catch(e){}
+}
+document.addEventListener("visibilitychange",keepAwake);
+function phoneStart(dev){
+  if(phone.run) return;
+  phone.dev=dev; phone.run=true; live.readerName=dev.name||"your reader";
+  dev.addEventListener("gattserverdisconnected",()=>{ phone.gone=true; const k=phone.kick; if(k){ phone.kick=null; k(); } });
+  try{ localStorage.setItem("nfc-phone-dev", dev.id); }catch(e){}
+  $("phoneBtn").classList.add("hidden"); $("liveStop").classList.remove("hidden");
+  keepAwake();
+  // the phone's GPS gives the route and the height for the hills chart
+  try{ if(navigator.geolocation && phone.geoId==null) phone.geoId=navigator.geolocation.watchPosition(p=>{ const c=p.coords; phone.geo={lat:+c.latitude.toFixed(6), lon:+c.longitude.toFixed(6), alt:(c.altitude!=null&&isFinite(c.altitude))?+c.altitude.toFixed(1):null, at:Date.now()}; },()=>{},{enableHighAccuracy:true,maximumAge:5000}); }catch(e){}
+  phoneLoop();
+}
+function phoneStop(){
+  phone.run=false;
+  try{ if(phone.geoId!=null){ navigator.geolocation.clearWatch(phone.geoId); phone.geoId=null; } }catch(e){} const k=phone.kick; if(k){ phone.kick=null; k(); }
+  try{ phone.dev && phone.dev.gatt.disconnect(); }catch(e){}
+  if(phone.wake){ phone.wake.release().catch(()=>{}); phone.wake=null; }
+}
+$("phoneBtn").addEventListener("click",async()=>{
+  try{
+    const dev=await navigator.bluetooth.requestDevice({filters:[{namePrefix:"IOS-Vlink"},{namePrefix:"vLink"},{namePrefix:"Vlink"},{namePrefix:"V-LINK"},{namePrefix:"OBD"},{namePrefix:"ELM"},{namePrefix:"Viecar"},{namePrefix:"Android-Vlink"},{services:[0xfff0]},{services:[0xffe0]},{services:[0x18f0]}], optionalServices:P_SVCS});
+    phoneStart(dev);
+  }catch(e){
+    const n=e&&e.name;
+    if(n==="NotFoundError") setLiveMsg("No reader was chosen. Make sure the reader is plugged in and the key is on, then press Connect with Bluetooth and pick IOS-Vlink.");
+    else if(n==="SecurityError"||n==="NotAllowedError"){ setLiveMsg("Bluetooth was blocked ("+String(e.message||n)+"). In your phone's Settings, check Chrome is allowed Bluetooth and Nearby devices, and that Bluetooth and Location are switched on, then try again."); }
+    else setLiveMsg("Bluetooth didn't work: "+String(e&&e.message||e));
+  }
+});
+async function initPhone(){
+  if(!phoneCan()){
+    const ios=/iPhone|iPad/.test(navigator.userAgent);
+    setLiveMsg(ios ? "iPhones can't connect to the reader from a web page. Your saved trips and charts still work here; record with the laptop app."
+      : "This browser can't use Bluetooth. On an Android phone, open this page in Chrome to connect to the reader. Your saved trips and charts still work here.");
+    return;
+  }
+  $("phoneBtn").classList.remove("hidden");
+  setLiveMsg("Press Connect with Bluetooth and pick your reader (IOS-Vlink). Keep this page open with the screen on while you drive. It records, saves and explains each drive by itself.");
+  // Reconnect by itself to a reader chosen before, where the browser allows it
+  try{
+    const id=localStorage.getItem("nfc-phone-dev");
+    if(id && navigator.bluetooth.getDevices){
+      const devs=await navigator.bluetooth.getDevices(); const dev=devs.find(d=>d.id===id);
+      if(dev){ setLiveMsg("Reconnecting to "+(dev.name||"your reader")+" by itself…"); phoneStart(dev); }
+    }
+  }catch(e){}
+}
+async function initDesktop(){
+  let dk=null; try{ dk=await claude.use("desktop"); }catch(e){}
+  live.desktop=dk;
+  if(dk && dk.childProcess){
+    try{ dk.app.dock.setIcon(drawIcon()).catch(()=>{}); }catch(e){}
+    let st="prompt"; try{ st=await dk.permissions.state("full-access"); }catch(e){}
+    if(st==="granted") startLive();
+    else if(st==="unavailable"){ setChip("Not allowed","off"); setLiveMsg("This app isn't allowed to run its reader program on this computer right now. Try closing and reopening the app."); showPerm("Claude isn't letting the app ask right now. Close the app, open it again, then press this button."); }
+    else {
+      setLiveMsg("Press Connect to my Navara. After that it connects by itself every time you open the app.");
+      showPerm();
+    }
+    return;
+  }
+  let inst="unavailable"; try{ inst=dk&&dk.install? await dk.install.state() : "unavailable"; }catch(e){}
+  if(inst==="available"){ $("installBtn").classList.remove("hidden"); setLiveMsg("To see live data, install this page as a Windows app on the laptop that goes in the car."); }
+  else if(inst==="installed") setLiveMsg("Open the Navara Fuel Coach app from the Start menu to see live data.");
+  else initPhone();
+}
+
+/* ---------- storage on this phone (stands in for the Claude account storage) ---------- */
+function localDB(){
+  const KEY="nfc-db"; let all={};
+  try{ all=JSON.parse(localStorage.getItem(KEY)||"{}")||{}; }catch(e){ all={}; }
+  const subs=[];
+  const col=p=>(all[p]||(all[p]={}));
+  const copy=v=>JSON.parse(JSON.stringify(v));
+  function commit(p,id,prev){
+    try{ localStorage.setItem(KEY,JSON.stringify(all)); }
+    catch(e){ if(prev===undefined) delete col(p)[id]; else col(p)[id]=prev; const er=new Error("This phone's storage for the app is full"); er.code="quota_exceeded"; throw er; }
+    subs.forEach(f=>{ try{ f(); }catch(x){} });
+  }
+  const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+  function docRef(p,id){ return { id,
+    async get(){ const d=col(p)[id]; return { exists:!!d, data:()=>d?copy(d):undefined }; },
+    async set(v){ const prev=col(p)[id]; col(p)[id]=copy(v); commit(p,id,prev); },
+    async update(v){ const prev=col(p)[id]; if(!prev) throw new Error("missing"); col(p)[id]=Object.assign(copy(prev),copy(v)); commit(p,id,prev); },
+    async delete(){ const prev=col(p)[id]; delete col(p)[id]; commit(p,id,prev); } }; }
+  function query(p,field,dir,n){ return {
+    orderBy:(f,d)=>query(p,f,d||"asc",n), limit:k=>query(p,field,dir,k),
+    onSnapshot(cb){
+      const run=()=>{ let ids=Object.keys(col(p));
+        if(field) ids.sort((a,b)=>{ const x=col(p)[a][field]||0, y=col(p)[b][field]||0; return dir==="desc"?y-x:x-y; });
+        if(n) ids=ids.slice(0,n);
+        cb({ metadata:{fromCache:false}, docs:ids.map(id=>({id, data:()=>copy(col(p)[id])})) }); };
+      subs.push(run); setTimeout(run,0);
+      return ()=>{ const i=subs.indexOf(run); if(i>=0) subs.splice(i,1); }; } }; }
+  return { collection(p){ return Object.assign(query(p), { doc:id=>docRef(p,id),
+    async add(v){ const id=newId(); col(p)[id]=copy(v); commit(p,id,undefined); return {id}; } }); } };
+}
+
+/* ---------- tabs ---------- */
+function setView(v){
+  document.body.dataset.view=v;
+  document.querySelectorAll(".tabs button").forEach(b=>{ const on=b.dataset.tab===v; b.classList.toggle("on",on); b.setAttribute("aria-selected",String(on)); });
+  window.scrollTo(0,0);
+}
+document.querySelectorAll(".tabs button").forEach(b=>b.addEventListener("click",()=>setView(b.dataset.tab)));
+
+/* ---------- start ---------- */
+load(makeSample(),"Example drive",true);
+renderHistory();
+resetLiveChart();
+
+(async()=>{
+  if(!window.claude || typeof window.claude.use!=="function"){
+    // phone version: drives are kept on this phone; Ask Claude only works in the claude.ai version
+    document.querySelector(".ask").classList.add("hidden");
+    db=localDB(); uid="phone";
+    histUnsub=db.collection("data/users/"+uid).orderBy("savedAt","desc").limit(200).onSnapshot(snap=>{ history=snap.docs.map(d=>Object.assign({id:d.id},d.data())); renderHistory(); });
+    $("histNote").textContent="Drives you record are saved on this phone.";
+    initPhone(); updateSaveBtn(); return;
+  }
+  initDesktop();
+  claude.use("sample").then(s=>{ sample=s; if(!s) hideAsk("Asking Claude isn't available in this view."); }).catch(()=>hideAsk("Asking Claude isn't available in this view."));
+  try{
+    const [d,u]=await Promise.all([claude.use("db"), claude.use("user")]);
+    if(d && u){ uid=await u.id(); }
+    if(d && uid){
+      db=d; pullCal();
+      const timer=setTimeout(()=>{ $("histNote").textContent="Your saved trips can't be reached yet."; },10000);
+      histUnsub=db.collection("data/users/"+uid).orderBy("savedAt","desc").limit(200).onSnapshot(snap=>{
+        if(!snap.metadata.fromCache) clearTimeout(timer);
+        history=snap.docs.map(d=>Object.assign({id:d.id},d.data()));
+        renderHistory();
+        if(!snap.metadata.fromCache && live.started && !live.synced){ live.synced=true; syncOldDrives(); }
+      },()=>{ clearTimeout(timer); $("histNote").textContent="Your saved trips couldn't be loaded."; });
+    } else { $("histNote").textContent="Sign in on claude.ai to save trips and track your fuel use over time."; }
+  }catch(e){ $("histNote").textContent="Trip history isn't available in this view."; }
+  updateSaveBtn(); renderHistory();
+})();
+
+})();
+</script>
+</body>
+</html>
