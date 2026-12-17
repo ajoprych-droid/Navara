@@ -126,6 +126,10 @@ button.big{font-size:1.1rem;padding:12px 22px}
 .gauges .tile.shift{border-color:var(--warn);box-shadow:0 0 0 2px var(--warn) inset}
 .gauges .tile.shift #gShift{color:var(--warn);font-weight:700}
 canvas{max-width:100%}
+.normrows{display:grid;gap:8px;margin-top:10px}
+.normrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;border-bottom:1px solid var(--line);padding:8px 0}
+.normval{font-family:var(--display);font-size:1.6rem;font-weight:600;text-align:right;color:var(--muted)}
+.normnote{grid-column:1/-1}
 .coach:has(.ask.hidden){grid-template-columns:1fr}
 .routebox{position:relative;height:340px;margin-top:10px}
 .routebox canvas{display:block;width:100%;height:100%}
@@ -321,6 +325,12 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
       <div class="row"><button id="askBtn" type="button">Ask</button><span class="muted small" id="askState"></span></div>
       <div class="answer" id="answer" aria-live="polite"></div>
     </div>
+  </section>
+
+  <section class="panel" id="normsPanel">
+    <h2>Compared with a normal Navara 2.3 dCi 160</h2>
+    <p class="muted small">Your readings from this drive against normal figures for a 2016 NP300 Navara 2.3 dCi 160 PS (single turbo, YS23DDT). Green is normal, amber is worth watching, red is worth getting checked. Grey means this drive didn't give enough to tell. The normal figures come from Nissan and from other Navara owners' live data, so treat them as a guide, not a diagnosis.</p>
+    <div id="normRows" class="normrows"></div>
   </section>
 
   <section class="charts">
@@ -914,7 +924,7 @@ function makeFindings(R, s){
   }
   if(W && isFinite(W.settled) && W.settledMin>=5 && W.settled<80){
     add("warn","Engine settles at only "+fmt(W.settled,0)+" °C once warmed up",
-      "After warming up it ran for "+fmt(W.settledMin,0)+" minutes of driving at about "+fmt(W.settled,0)+" °C"+(W.dropAtSpeed>=4?", and it cooled down by "+fmt(W.dropAtSpeed,0)+" °C while driving":"")+". A fully warm Navara diesel usually sits around 85–90 °C. Running cooler can keep the engine on its cold, thirstier settings. Cold weather and light, short drives can cause this, but so can a thermostat that opens too early or is stuck open.",
+      "After warming up it ran for "+fmt(W.settledMin,0)+" minutes of driving at about "+fmt(W.settled,0)+" °C"+(W.dropAtSpeed>=4?", and it cooled down by "+fmt(W.dropAtSpeed,0)+" °C while driving":"")+". A fully warm Navara 2.3 usually sits around 90–100 °C. Running cooler can keep the engine on its cold, thirstier settings. Cold weather and light, short drives can cause this, but so can a thermostat that opens too early or is stuck open.",
       "Watch this over a longer drive (20+ minutes above 50 mph). If it still stays under 80 °C, ask a garage to check the thermostat. It's a cheap part and a common fix on older diesels.", null);
   }
   if(s.found.coolant && R.duration>900 && R.movingSec>600 && isFinite(R.maxCoolant) && R.maxCoolant<75){
@@ -945,7 +955,7 @@ function makeFindings(R, s){
   }
   if(isFinite(R.hiLoadBoost) && R.engine==="diesel" && R.hiLoadBoost<0.5){
     add("warn","Turbo boost looks low when the engine works hard (avg "+fmt(R.hiLoadBoost,2)+" bar)",
-      "Under heavy load the turbo on this engine should usually push about 0.8 to 1.3 bar. Low boost makes the engine work harder for the same speed.",
+      "Under heavy load the turbo on this engine usually pushes about 0.8 to 1.4 bar. Low boost makes the engine work harder for the same speed.",
       "Ask a mechanic to check for a split intercooler hose, a blocked air filter, or a sticking turbo.", null);
   }
   if(isFinite(R.maxIntake) && R.maxIntake>65){
@@ -1083,7 +1093,7 @@ function renderCharts(){
     const tm=x=>x!=null?mins(x):"not reached";
     $("tempNote").textContent = (W.startC>=WARM_FULL ? "The engine was already warm ("+fmt(W.startC,0)+" °C) when this drive started. " :
       "Started at "+fmt(W.startC,0)+" °C. "+[70,80].filter(m=>m>W.startC).map(m=>m+" °C after "+tm(W.at[m])).join(", ")+". ")
-      + "Highest "+fmt(W.maxC,0)+" °C"+(isFinite(W.settled)?", settling around "+fmt(W.settled,0)+" °C while driving":"")+". A fully warm Navara diesel usually sits at about 85–90 °C.";
+      + "Highest "+fmt(W.maxC,0)+" °C"+(isFinite(W.settled)?", settling around "+fmt(W.settled,0)+" °C while driving":"")+". A fully warm Navara 2.3 usually sits at about 90–100 °C.";
   }
 
   const ol=baseOpts("%"); ol.plugins.legend.display=true; ol.scales.y.max=100;
@@ -1181,7 +1191,7 @@ function run(){
   $("calNote").textContent=calText();
   const engine=$("engine").value; let expected=U.toL100(parseFloat($("expected").value)); if(!(expected>=2 && expected<=40)) expected=8.5;
   state.result=analyze(state.series, engine, expected);
-  renderTiles(state.result); renderFindings(state.result); renderFields(state.series); renderCharts();
+  renderTiles(state.result); renderFindings(state.result); renderNorms(state.result, state.series); renderFields(state.series); renderCharts();
   $("sampleFlag").classList.toggle("hidden", !state.isSample);
   $("answer").textContent="";
   updateSaveBtn();
@@ -1247,10 +1257,11 @@ function tripSummary(){
   const R=state.result; if(!R) return null;
   const r=(x,d=1)=>isFinite(x)?+x.toFixed(d):null;
   return {
-    vehicle:"Nissan Navara ute, "+R.engine+" engine",
+    vehicle:"2016 Nissan NP300 Navara D23, 2.3 dCi 160 PS single turbo (YS23DDT), 6-speed manual, "+R.engine,
     example_data: state.isSample,
     fuel_numbers_source: R.fuelSource==="sensor"?"engine fuel-rate sensor":R.fuelSource==="lambda"?"estimated from MAF air flow plus lambda (falls back to engine load when lambda reads 2.0 or more)":R.fuelSource==="maf"?"estimated from MAF air flow and engine load":"not available",
     turbo_and_air:{max_boost_bar:r(R.maxBoost,2), avg_boost_bar_at_high_load:r(R.hiLoadBoost,2), max_intake_air_C_moving:r(R.maxIntake,0), max_fuel_rail_MPa:r(R.maxRail,1)},
+    compared_with_normal_navara_2_3_dCi: normCompare(R, state.series).map(r=>({reading:r.name, yours:r.yours, normal:r.normal, verdict:r.score==null?"not enough data":r.score>=1?"normal":r.score>=0.5?"watch":"check", source:r.src, note:r.note||undefined})),
     hills: R.elev ? {source:R.elev.src==="gps"?"laptop location":"air pressure (rough)", climbed_m:Math.round(R.elev.climb), descended_m:Math.round(R.elev.drop), finish_vs_start_m:Math.round(R.elev.net)} : "not recorded",
     engine_health: R.health ? {check_engine_light_on:!!R.health.mil, fault_codes:R.health.codes||[], km_since_codes_cleared:R.health.kmSinceClear??null, km_with_light_on:R.health.kmWithMil??null} : "not read on this drive",
     expected_L_per_100km:R.expected,
@@ -2019,6 +2030,51 @@ async function sendToClaude(h, btn){
   }
   if(file && !fileSent && done && saveToPhone(file)) $("histNote").textContent+=" The full log was saved to your Downloads: attach it in the chat too.";
   btn.disabled=false; btn.textContent=old;
+}
+
+/* ---------- Compared with a normal 2016 Navara NP300 2.3 dCi (D23) ---------- */
+// Reference figures gathered online (Dec 2026). Owners' figures are a guide, not a Nissan specification.
+const NORMS={
+  coolantWarm:{lo:85, hi:100, src:"Navara owners' live data: about 90\u2013100 \u00b0C cruising, dipping to the high 80s downhill"},
+  boostHard:{lo:0.8, src:"Navara owners' live data: peaks of about 1.2\u20131.4 bar (18\u201321 psi) when pushed hard; under 0.5 bar light driving is normal"},
+  boostPeak:{lo:1.1, src:"Navara owners' live data: about 1.4 bar (20 psi) peak at full throttle"},
+  idleRpm:{lo:700, hi:950, src:"typical for a warm diesel; no Nissan figure found"},
+  railIdle:{lo:25, hi:45, src:"typical for common-rail diesels at idle (about 30 MPa); no Nissan figure found for this engine"},
+  intake:{hi:55, src:"general guide: hot air going in usually means a blocked or damaged intercooler"},
+  officialL100:6.4, officialSrc:"Nissan official combined figure for 2016 manual NP300 Navara dCi: about 44 mpg (6.4 L/100 km). Real-world figures are usually lower"
+};
+function normCompare(R, s){
+  const rows=[], add=(name,yours,normal,score,src,note)=>rows.push({name,yours,normal,score,src,note});
+  const W=R.warm;
+  let warmC=NaN; if(W && isFinite(W.settled)) warmC=W.settled; else if(R.duration>900 && isFinite(R.maxCoolant)) warmC=R.maxCoolant;
+  if(isFinite(warmC)) add("Engine temperature once warm", fmt(warmC,0)+" \u00b0C", "85\u2013100 \u00b0C", warmC>103?0:warmC>=85?1:warmC>=80?0.5:0, NORMS.coolantWarm.src,
+    warmC<80?"Running cool. A thermostat stuck open is the usual cause on these.":warmC<85?"A little cool. Watch it on a longer drive.":warmC>103?"Running hot. Check the coolant level when cold.":"");
+  else add("Engine temperature once warm","not enough warm driving","85\u2013100 \u00b0C",null,NORMS.coolantWarm.src,"Needs a drive of 15 minutes or more.");
+  if(isFinite(R.hiLoadBoost)) add("Turbo boost when working hard", fmt(R.hiLoadBoost,2)+" bar", "0.8 bar or more", R.hiLoadBoost>=0.8?1:R.hiLoadBoost>=0.5?0.5:0, NORMS.boostHard.src,
+    R.hiLoadBoost<0.5?"Low. Worth checking intercooler hoses, the air filter and the turbo.":"");
+  else add("Turbo boost when working hard","not pushed hard enough","0.8 bar or more",null,NORMS.boostHard.src,"Needs some full-throttle pulls above 1,800 rpm.");
+  let maxLoad=0; for(const x of s.load) if(isFinite(x)&&x>maxLoad) maxLoad=x;
+  if(isFinite(R.maxBoost) && maxLoad>=90) add("Highest turbo boost", fmt(Math.max(0,R.maxBoost),2)+" bar", "about 1.2\u20131.4 bar", R.maxBoost>=1.1?1:R.maxBoost>=0.8?0.5:0, NORMS.boostPeak.src, "");
+  // warm idle
+  let n=0, rpm=0, rn=0, rail=0;
+  for(let i=0;i<s.t.length;i++){ if((s.speed[i]||0)<3 && s.coolant[i]>=70 && s.rpm[i]>300){ n++; rpm+=s.rpm[i]; if(isFinite(s.rail[i])){ rn++; rail+=s.rail[i]; } } }
+  if(n>=20){ const r=rpm/n; add("Idle revs (warm)", Math.round(r)+" rpm", "700\u2013950 rpm", r>=700&&r<=950?1:0.5, NORMS.idleRpm.src, r>950?"High idle when warm. Could be the engine still warming, a DPF clean, or a fault.":r<700?"Low idle. Watch for rough running.":""); }
+  if(rn>=20){ const r=rail/rn; add("Fuel rail pressure at idle (warm)", fmt(r,0)+" MPa", "about 25\u201345 MPa", r>=25&&r<=45?1:0.5, NORMS.railIdle.src, r>45?"High at idle.":r<25?"Low at idle. Could point to the fuel filter or pump.":""); }
+  if(isFinite(R.maxIntake)) add("Air going into the engine (hottest)", fmt(R.maxIntake,0)+" \u00b0C", "under 55 \u00b0C", R.maxIntake<=55?1:R.maxIntake<=65?0.5:0, NORMS.intake.src, R.maxIntake>55?"Check the intercooler isn't blocked by mud or a cover.":"");
+  if(isFinite(R.l100)) add("Fuel economy", U.econ(R.l100)+" "+U.econUnit, "official "+U.econ(NORMS.officialL100)+" "+U.econUnit+" (real-world lower)", null, NORMS.officialSrc,
+    "On a "+U.dist(R.km)+" "+U.distUnit+" drive. Short, cold or town drives always come in well under the official figure.");
+  return rows;
+}
+function renderNorms(R, s){
+  const box=$("normRows"); if(!box) return; box.replaceChildren();
+  for(const r of normCompare(R,s)){
+    const d=el("div","normrow");
+    const a=el("div"); a.append(el("strong",null,r.name), el("div","muted small","Normal: "+r.normal));
+    const v=el("div","normval",r.yours); paint(v, r.score);
+    d.append(a,v);
+    if(r.note) d.append(el("div","small normnote",r.note));
+    box.append(d);
+  }
 }
 
 /* ---------- tabs ---------- */
