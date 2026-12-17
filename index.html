@@ -1759,8 +1759,9 @@ function pEmit(o){ if(phone.run) handleLine(JSON.stringify(o)); }
 function phoneCan(){ return !!(navigator.bluetooth && navigator.bluetooth.requestDevice); }
 async function pOpen(){
   phone.gone=false;
-  const server=await phone.dev.gatt.connect();
-  let svcs=await server.getPrimaryServices();
+  const withT=(pr,ms)=>Promise.race([pr,new Promise((_,rej)=>setTimeout(()=>rej(new Error("timed out")),ms))]);
+  const server=await withT(phone.dev.gatt.connect(),12000);   // Android can hang here for ever if the reader is busy
+  let svcs=await withT(server.getPrimaryServices(),8000);
   const rank=s=>{ const u=String(s.uuid).toLowerCase(); const i=P_PREF.findIndex(p=>u.includes(p)); return i<0?99:i; };
   svcs=svcs.slice().sort((a,b)=>rank(a)-rank(b));
   for(const svc of svcs){
@@ -1836,7 +1837,12 @@ async function phoneLoop(){
     pEmit({type:"status",state:"connecting",msg:"Connecting to your OBD2 reader…"});
     let ok=false; try{ ok=await pOpen(); }catch(e){ ok=false; }
     if(!alive()) break;
-    if(!ok){ try{ phone.dev.gatt.disconnect(); }catch(e){} pEmit({type:"status",state:"no_reader",msg:"Can't reach the reader yet. Make sure it's plugged in, the key is on, and the phone is in the truck."}); await sleep(5000); continue; }
+    if(!ok){ try{ phone.dev.gatt.disconnect(); }catch(e){} phone.fails=(phone.fails||0)+1;
+      pEmit({type:"status",state:"no_reader",msg: phone.fails<3
+        ? "Can't reach the reader yet (try "+phone.fails+"). Check nothing else is connected to it, like the laptop app or Car Scanner, and that the key is on. Trying again…"
+        : "Still can't reach the reader after "+phone.fails+" tries. Unplug the reader, plug it back in, then switch your phone's Bluetooth off and on. It keeps trying by itself."});
+      await sleep(5000); continue; }
+    phone.fails=0;
     try{
       let r=await pSend("ATZ",3000); if(!/ELM|OBD|v\d/.test(r)) r=await pSend("ATI",2000);
       const readerId=r.replace(/^\s*AT[ZI]\s*/,"").replace(/\s+/g," ").trim()||"OBD2 reader";
