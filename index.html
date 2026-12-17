@@ -1334,6 +1334,7 @@ function renderHistory(){
     if(h.elevClimb!=null){ const n=h.elevNet||0; c.append(el("div","stats","Hills: climbed "+h.elevClimb+" m · down "+h.elevDrop+" m · "+(Math.abs(n)<10?"finished level":(n>0?"finished "+n+" m higher":"finished "+(-n)+" m lower")))); }
     const row=el("div","row");
     if(h.csvPath || h.cloud || h.explanation){ const op=el("button","primary","Open this drive"); op.type="button"; op.addEventListener("click",()=>openTrip(h)); row.append(op); }
+    const sc=el("button",null,"Send to Claude"); sc.type="button"; sc.addEventListener("click",()=>sendToClaude(h,sc)); row.append(sc);
     const del=el("button",null,"Remove"); del.type="button"; let armed=false;
     del.addEventListener("click",async()=>{
       if(!armed){ armed=true; del.textContent="Tap again to remove"; setTimeout(()=>{ armed=false; del.textContent="Remove"; },4000); return; }
@@ -1373,7 +1374,7 @@ function seriesRef(id){ return db.collection("data/users/"+uid+"/x/series").doc(
 async function snapData(ref){ const sn=await ref.get(); const ex=typeof sn.exists==="function"?sn.exists():sn.exists; return ex? sn.data() : null; }
 async function saveSeries(id, s){
   if(!db||!uid||!id||!s) return false;
-  for(const rows of [1800,900,450]){
+  for(const rows of [3600,1800,900,450]){
     try{ await seriesRef(id).set({csv:seriesCsv(s,rows), rows}); await db.collection("data/users/"+uid).doc(id).update({cloud:true}); return true; }catch(e){}
   }
   return false;
@@ -1954,6 +1955,70 @@ function localDB(){
       return ()=>{ const i=subs.indexOf(run); if(i>=0) subs.splice(i,1); }; } }; }
   return { collection(p){ return Object.assign(query(p), { doc:id=>docRef(p,id),
     async add(v){ const id=newId(); col(p)[id]=copy(v); commit(p,id,undefined); return {id}; } }); } };
+}
+
+/* ---------- Send a saved drive to Claude (through the phone's Share menu) ---------- */
+// How the engine behaved in each part of the drive: accelerating, steady, slowing down, idling.
+function phaseStats(s, lph){
+  const P={}; const keys=["rpm","load","throttle","maf","coolant","intake","rail","lambda"];
+  for(let i=1;i<s.t.length;i++){
+    let dt=s.t[i]-s.t[i-1]; if(!(dt>0)) continue; if(dt>5) dt=5;
+    const v=s.speed[i]||0, j=Math.max(0,i-2), span=s.t[i]-s.t[j], acc=span>0?(v-(s.speed[j]||0))/span:0;
+    const ph = v<3 ? "idling" : acc>=0.8 ? "accelerating" : acc<=-0.8 ? "slowing_down" : "steady";
+    const o=P[ph]||(P[ph]={sec:0,km:0,L:0,n:{},sum:{},boostSum:0,boostN:0,maxRpm:0,maxLoad:0});
+    o.sec+=dt; o.km+=v/3600*dt; if(isFinite(lph[i])) o.L+=lph[i]/3600*dt;
+    for(const k of keys){ const x=s[k][i]; if(isFinite(x)){ o.sum[k]=(o.sum[k]||0)+x; o.n[k]=(o.n[k]||0)+1; } }
+    if(isFinite(s.map[i])){ o.boostSum+=Math.max(0,(s.map[i]-BARO)/100); o.boostN++; }
+    if(isFinite(s.rpm[i])) o.maxRpm=Math.max(o.maxRpm,s.rpm[i]); if(isFinite(s.load[i])) o.maxLoad=Math.max(o.maxLoad,s.load[i]);
+  }
+  const out={};
+  for(const ph in P){ const o=P[ph], r=(x,d)=>+x.toFixed(d);
+    const avg={}; for(const k in o.sum) avg["avg_"+k]=r(o.sum[k]/o.n[k], k==="lambda"?2:1);
+    out[ph]=Object.assign({minutes:r(o.sec/60,1), km:r(o.km,2), litres:r(o.L,3), L_per_100km:o.km>0.2?r(o.L/o.km*100,1):null,
+      avg_boost_bar:o.boostN?r(o.boostSum/o.boostN,2):null, max_rpm:Math.round(o.maxRpm), max_load_pct:Math.round(o.maxLoad)}, avg); }
+  return out;
+}
+function saveToPhone(file){
+  try{ const u=URL.createObjectURL(file), a=document.createElement("a"); a.href=u; a.download=file.name; document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(u),30000); return true; }catch(e){ return false; }
+}
+async function sendToClaude(h, btn){
+  const old=btn.textContent; btn.disabled=true; btn.textContent="Getting it ready\u2026";
+  let summary=null, csv=null;
+  try{
+    const d=h.cloud ? await snapData(seriesRef(h.id)) : null;
+    if(d && d.csv){
+      csv=d.csv;
+      const keep={series:state.series, result:state.result, name:state.name, isSample:state.isSample};
+      try{
+        const s=toSeries(csv); let exp=U.toL100(parseFloat($("expected").value)); if(!(exp>=2&&exp<=40)) exp=8.5;
+        state.series=s; state.isSample=false; state.name=h.name||"Trip"; state.result=analyze(s, $("engine").value, exp);
+        summary=tripSummary();
+        summary.app_findings_detail=state.result.findings.map(f=>f.title+": "+f.why);
+        summary.by_phase=phaseStats(s, state.result.lph);
+        summary.full_log="Every reading from this drive is in the attached CSV file (one row per reading: time in seconds, speed km/h, rpm, coolant, load, throttle, MAF, fuel rate, manifold pressure, intake air, fuel rail, lambda, air pressure, GPS).";
+      } finally { Object.assign(state, keep); }
+    }
+  }catch(e){}
+  if(!summary){ summary={}; for(const k in h){ if(!["id","csvPath","explanation","cloud"].includes(k)) summary[k]=h[k]; } }
+  const start=new Date((h.savedAt||Date.now())-(h.minutes||0)*60000);
+  const when=start.toLocaleString("en-GB",{weekday:"short",day:"numeric",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"});
+  const text="A drive from my Navara Fuel Coach app: "+when+(h.note?" ("+h.note+")":"")+", "+U.dist(h.km)+" "+U.distUnit+" at "+U.econ(h.l100)+" "+U.econUnit+".\n"+
+    "Look at all of it: what went well, what didn't, why I used the fuel I did, how the engine behaved when accelerating, cruising, slowing down and idling, and whether there's any sign of a problem with the truck.\n\n"+JSON.stringify(summary);
+  const file = csv ? new File([csv], "Navara drive "+stamp(start.getTime())+".csv", {type:"text/csv"}) : null;
+  let done=false, fileSent=false;
+  try{
+    if(navigator.share){
+      const data={title:"Navara drive "+when, text};
+      if(file && navigator.canShare && navigator.canShare({files:[file]})){ data.files=[file]; fileSent=true; }
+      await navigator.share(data); done=true;
+    }
+  }catch(e){ if(e && e.name==="AbortError") done=true; }
+  if(!done){
+    try{ await navigator.clipboard.writeText(text); done=true; $("histNote").textContent="Copied. Open your Claude chat and paste it in."; }
+    catch(e){ $("histNote").textContent="Couldn't share or copy this drive on this phone."; }
+  }
+  if(file && !fileSent && done && saveToPhone(file)) $("histNote").textContent+=" The full log was saved to your Downloads: attach it in the chat too.";
+  btn.disabled=false; btn.textContent=old;
 }
 
 /* ---------- tabs ---------- */
