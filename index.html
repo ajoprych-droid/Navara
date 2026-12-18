@@ -622,6 +622,44 @@ function finishSeries(s, unitsHdr, map){
   KEYS.forEach(k=>{ if(!s[k]) s[k]=s.t.map(()=>NaN); });
   s.found = {}; KEYS.forEach(k=>s.found[k]=has(k));
   s.columns = map;
+  return sanitiseSeries(s);
+}
+
+/* Data checks: stop junk readings skewing the numbers, and remember what was ignored (shown as findings). */
+function sanitiseSeries(s){
+  const q=[], n=s.t.length;
+  const range=a=>{ let lo=Infinity, hi=-Infinity, c=0; for(const v of a){ if(isFinite(v)){ c++; if(v<lo) lo=v; if(v>hi) hi=v; } } return {lo,hi,c}; };
+  // A throttle that barely moves tells us nothing (some readers repeat one value all drive)
+  if(s.found.throttle){ const m=range(s.throttle); if(m.c<30 || m.hi-m.lo<1){ s.throttle=s.t.map(()=>NaN); s.found.throttle=false; q.push("throttle"); } }
+  // Air-fuel sensor: a diesel's real reading sits above 1; if most values are outside 0.6–3 it isn't usable
+  if(s.found.lambda){ let c=0, ok=0; for(const v of s.lambda){ if(isFinite(v)){ c++; if(v>=0.6 && v<=3) ok++; } } if(c<30 || ok<0.8*c){ s.lambda=s.t.map(()=>NaN); s.found.lambda=false; q.push("lambda"); } }
+  // GPS: distance in metres between two fixes
+  const hav=(a,b,c,d)=>{ const R=6371000, p1=a*Math.PI/180, p2=c*Math.PI/180, dp=p2-p1, dl=(d-b)*Math.PI/180; const h=Math.sin(dp/2)**2+Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)**2; return 2*R*Math.asin(Math.sqrt(h)); };
+  const bad=new Uint8Array(n);
+  for(let i=0;i<n;i++) if(!isFinite(s.lat[i]) || !isFinite(s.lon[i]) || Math.abs(s.lat[i])<0.01) bad[i]=1;
+  // Frozen: the same position for 10 s or more while the speed says we are moving
+  for(let a=0;a<n;){
+    let b=a; while(b+1<n && s.lat[b+1]===s.lat[a] && s.lon[b+1]===s.lon[a]) b++;
+    if(b>a && s.t[b]-s.t[a]>=10){ let sp=0; for(let k=a;k<=b;k++) sp+=s.speed[k]||0; if(sp/(b-a+1)>=15) for(let k=a;k<=b;k++) bad[k]=1; }
+    a=b+1;
+  }
+  // Jumps: a fix far from its neighbours (close to each other in time) is an outlier
+  const ok=[]; for(let i=0;i<n;i++) if(!bad[i]) ok.push(i);
+  const near=(a,b)=>{ const dt=s.t[b]-s.t[a]; if(!(dt<=60)) return false; const vmax=Math.max(s.speed[a]||0,s.speed[b]||0); return hav(s.lat[a],s.lon[a],s.lat[b],s.lon[b]) <= 150 + 2*vmax/3.6*Math.max(0,dt); };
+  for(let k=0;k<ok.length;k++){
+    const i=ok[k], p=k>0?ok[k-1]:-1, x=k<ok.length-1?ok[k+1]:-1;
+    let out=false;
+    if(p>=0 && x>=0) out = !near(p,i) && !near(i,x) && near(p,x);
+    else if(p<0 && x>=0) out = (s.t[x]-s.t[i])<=60 && !near(i,x);
+    else if(x<0 && p>=0) out = (s.t[i]-s.t[p])<=60 && !near(p,i);
+    if(out) bad[i]=1;
+  }
+  let dropped=0;
+  for(let i=0;i<n;i++) if(bad[i]){ if(isFinite(s.lat[i])) dropped++; s.lat[i]=NaN; s.lon[i]=NaN; }
+  if(dropped>0) q.push("gps");
+  // Logging gaps: pauses of over a minute in the recording
+  s.gaps=[]; for(let i=1;i<n;i++){ const d=s.t[i]-s.t[i-1]; if(d>60) s.gaps.push({at:s.t[i-1], secs:d}); }
+  s.quality=q;
   return s;
 }
 
@@ -767,10 +805,14 @@ function elevAnalysis(s){
   const TH=src==="gps"?4:12; let ref=first, climb=0, drop=0;
   for(const v of vals){ if(v-ref>=TH){ climb+=v-ref; ref=v; } else if(ref-v>=TH){ drop+=ref-v; ref=v; } }
   let lo=Infinity, hi=-Infinity; for(const v of vals){ if(v<lo) lo=v; if(v>hi) hi=v; }
-  const ix=downsample(n,600), pts=[], route=[];
+  const ix=downsample(n,600), pts=[], route=[]; let lastRouteI=-1;
   for(const i of ix){
     if(isFinite(sm[i])) pts.push({x:km[i], y:sm[i]-first});
-    if(isFinite(s.lat[i])&&isFinite(s.lon[i])&&Math.abs(s.lat[i])>0.01) route.push({la:s.lat[i], lo:s.lon[i], h:isFinite(sm[i])?sm[i]-first:0});
+    if(isFinite(s.lat[i])&&isFinite(s.lon[i])&&Math.abs(s.lat[i])>0.01){
+      // brk: don't draw a line back to here from the last point, because the recording stopped in between
+      route.push({la:s.lat[i], lo:s.lon[i], h:isFinite(sm[i])?sm[i]-first:0, brk: lastRouteI>=0 && s.t[i]-s.t[lastRouteI]>60});
+      lastRouteI=i;
+    }
   }
   return {src, climb, drop, net:last-first, low:lo-first, high:hi-first, pts, route: route.length>=10?route:null};
 }
@@ -973,6 +1015,11 @@ function makeFindings(R, s){
       "On this drive you "+endTxt+". Climbing costs extra fuel and going downhill gives some back, so a drive that ends higher than it started will always look thirstier."+(E.src==="baro"?" Heights are worked out from air pressure, so treat them as rough (about ±15 m).":""),
       "To judge your driving fairly, compare drives on the same route, or drives that start and finish at about the same height.", null);
   }
+  const QLT=s.quality||[], GAPS=s.gaps||[];
+  if(QLT.includes("lambda")) add("info","The air-fuel sensor reading was ignored","Most of its values sit far outside a diesel's normal range, so it can't be trusted. Fuel is estimated from air flow and engine load instead.","Nothing to do. If your reader can log a different air-fuel reading, the app will use it when it looks sensible.",null);
+  if(QLT.includes("throttle")) add("info","The throttle reading was ignored","It hardly changes over the whole drive, so it can't show what the pedal is doing.","If you want it used, check the reader logs a live throttle or accelerator value.",null);
+  if(GAPS.length) add("info","Logging stopped "+GAPS.length+" time"+(GAPS.length>1?"s":"")+" (longest gap "+mins(Math.max(...GAPS.map(g=>g.secs)))+")","Only the recorded driving is counted, and the route line is broken at each gap instead of being drawn across it.","Keep the reader connected for the whole journey so one drive stays one record.",null);
+  if(QLT.includes("gps")) add("info","Some GPS points were left off the map","Frozen or jumping positions would draw the wrong route, so they were removed. Distance and fuel still come from the speed readings.","Nothing to do. A clear view of the sky helps the phone keep a steady position.",null);
   if(F.length<=1) add("good","Smooth, steady driving","No big fuel-wasting habits showed up in this drive.","Keep it up. Load more trips to spot patterns over time.",null);
   const order={bad:0,warn:1,info:2,good:3};
   const head=F[0] && R.fuelSource!=="none" ? [F.shift()] : [];
@@ -1149,7 +1196,7 @@ function drawRoute(E){
   const P=i=>[ox+(xs[i]-mnx)*sc, H-(oy+(ys[i]-mny)*sc)];
   let lo=Infinity, hi=-Infinity; r.forEach(p=>{ if(p.h<lo) lo=p.h; if(p.h>hi) hi=p.h; }); const span=Math.max(hi-lo,1);
   g.lineWidth=5; g.lineCap="round"; g.lineJoin="round";
-  for(let i=1;i<r.length;i++){ const f=(r[i].h-lo)/span, a=P(i-1), b=P(i); g.strokeStyle="hsl("+Math.round(210-f*180)+",75%,48%)"; g.beginPath(); g.moveTo(a[0],a[1]); g.lineTo(b[0],b[1]); g.stroke(); }
+  for(let i=1;i<r.length;i++){ if(r[i].brk) continue; const f=(r[i].h-lo)/span, a=P(i-1), b=P(i); g.strokeStyle="hsl("+Math.round(210-f*180)+",75%,48%)"; g.beginPath(); g.moveTo(a[0],a[1]); g.lineTo(b[0],b[1]); g.stroke(); }
   const dot=(i,col)=>{ const p=P(i); g.fillStyle=col; g.beginPath(); g.arc(p[0],p[1],8,0,Math.PI*2); g.fill(); g.strokeStyle=css("--panel"); g.lineWidth=2.5; g.stroke(); };
   dot(0,css("--good")); dot(r.length-1,css("--bad"));
   const k=Math.max(1,Math.ceil((r.length-1)/9)), pick=[]; for(let i=0;i<r.length-1;i+=k) pick.push(r[i]); pick.push(r[r.length-1]);
@@ -1261,6 +1308,8 @@ function tripSummary(){
   return {
     vehicle:"2016 Nissan NP300 Navara D23, 2.3 dCi 160 PS single turbo (YS23DDT), 6-speed manual, "+R.engine,
     example_data: state.isSample,
+    data_checks_ignored: (state.series&&state.series.quality||[]).join(", ")||"none",
+    logging_gaps: state.series&&state.series.gaps ? state.series.gaps.length : 0,
     fuel_numbers_source: R.fuelSource==="sensor"?"engine fuel-rate sensor":R.fuelSource==="lambda"?"estimated from MAF air flow plus lambda (falls back to engine load when lambda reads 2.0 or more)":R.fuelSource==="maf"?"estimated from MAF air flow and engine load":"not available",
     turbo_and_air:{max_boost_bar:r(R.maxBoost,2), avg_boost_bar_at_high_load:r(R.hiLoadBoost,2), max_intake_air_C_moving:r(R.maxIntake,0), max_fuel_rail_MPa:r(R.maxRail,1)},
     compared_with_normal_navara_2_3_dCi: normCompare(R, state.series).map(r=>({reading:r.name, yours:r.yours, normal:r.normal, verdict:r.score==null?"not enough data":r.score>=1?"normal":r.score>=0.5?"watch":"check", source:r.src, note:r.note||undefined})),
