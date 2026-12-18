@@ -1766,7 +1766,7 @@ async function pOpen(){
   for(let attempt=1; attempt<=2 && !server; attempt++){
     try{ try{ if(phone.dev.gatt.connected) phone.dev.gatt.disconnect(); }catch(e){}
       plog("Connecting to "+(phone.dev.name||"reader")+" (attempt "+attempt+")");
-      server=await withT(phone.dev.gatt.connect(),12000); plog("Connected");
+      server=await withT(phone.dev.gatt.connect(),8000); plog("Connected");
     }catch(e){ plog("Connect failed: "+(e&&e.name?e.name+": ":"")+(e&&e.message||e)); await sleep(1500); }
   }
   if(!server) return false;
@@ -1847,10 +1847,10 @@ async function pHealth(sup){
 async function phoneLoop(){
   const my=++phone.gen; const alive=()=>phone.run && my===phone.gen;
   while(alive()){
-    pEmit({type:"status",state:"connecting",msg:"Connecting to your OBD2 reader…"});
+    if(!phone.fails) pEmit({type:"status",state:"connecting",msg:"Connecting to your OBD2 reader…"});
     let ok=false; try{ ok=await pOpen(); }catch(e){ ok=false; }
     if(!alive()) break;
-    if(!ok){ try{ phone.dev.gatt.disconnect(); }catch(e){} phone.fails=(phone.fails||0)+1; if(phone.fails>=2) $("btReportBtn").classList.remove("hidden");
+    if(!ok){ try{ phone.dev.gatt.disconnect(); }catch(e){} phone.fails=(phone.fails||0)+1; $("btReportBtn").classList.remove("hidden");
       pEmit({type:"status",state:"no_reader",msg: phone.fails<3
         ? "Can't reach the reader yet (try "+phone.fails+"). Check nothing else is connected to it, like the laptop app or Car Scanner, and that the key is on. Trying again…"
         : "Still can't reach the reader after "+phone.fails+" tries. Unplug the reader, plug it back in, then switch your phone's Bluetooth off and on. It keeps trying by itself."});
