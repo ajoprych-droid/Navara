@@ -632,7 +632,13 @@ function sanitiseSeries(s){
   // A throttle that barely moves tells us nothing (some readers repeat one value all drive)
   if(s.found.throttle){ const m=range(s.throttle); if(m.c<30 || m.hi-m.lo<1){ s.throttle=s.t.map(()=>NaN); s.found.throttle=false; q.push("throttle"); } }
   // Air-fuel sensor: a diesel's real reading sits above 1; if most values are outside 0.6–3 it isn't usable
-  if(s.found.lambda){ let c=0, ok=0; for(const v of s.lambda){ if(isFinite(v)){ c++; if(v>=0.6 && v<=3) ok++; } } if(c<30 || ok<0.8*c){ s.lambda=s.t.map(()=>NaN); s.found.lambda=false; q.push("lambda"); } }
+  // Some readers log the reciprocal (equivalence ratio, 1 / lambda). A diesel's values then sit at 1 to 30 once flipped, while the raw values sit far below 1.
+  if(s.found.lambda){
+    let c=0, ok=0, inv=0;
+    for(const v of s.lambda){ if(isFinite(v)){ c++; if(v>=0.6 && v<=3) ok++; if(v>0 && 1/v>=1 && 1/v<=30) inv++; } }
+    if(c>=30 && ok<0.8*c && inv>=0.8*c){ s.lambda=s.lambda.map(v=>(isFinite(v)&&v>0)?1/v:NaN); s.lambdaFlipped=true; q.push("lambda-flipped"); }
+    else { c=0; ok=0; for(const v of s.lambda){ if(isFinite(v)){ c++; if(v>=0.6 && v<=3) ok++; } } if(c<30 || ok<0.8*c){ s.lambda=s.t.map(()=>NaN); s.found.lambda=false; q.push("lambda"); } }
+  }
   // GPS: distance in metres between two fixes
   const hav=(a,b,c,d)=>{ const R=6371000, p1=a*Math.PI/180, p2=c*Math.PI/180, dp=p2-p1, dl=(d-b)*Math.PI/180; const h=Math.sin(dp/2)**2+Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)**2; return 2*R*Math.asin(Math.sqrt(h)); };
   const bad=new Uint8Array(n);
@@ -1016,8 +1022,9 @@ function makeFindings(R, s){
       "To judge your driving fairly, compare drives on the same route, or drives that start and finish at about the same height.", null);
   }
   const QLT=s.quality||[], GAPS=s.gaps||[];
-  if(QLT.includes("lambda")) add("info","The air-fuel sensor reading was ignored","Most of its values sit far outside a diesel's normal range, so it can't be trusted. Fuel is estimated from air flow and engine load instead.","Nothing to do. If your reader can log a different air-fuel reading, the app will use it when it looks sensible.",null);
-  if(QLT.includes("throttle")) add("info","The throttle reading was ignored","It hardly changes over the whole drive, so it can't show what the pedal is doing.","If you want it used, check the reader logs a live throttle or accelerator value.",null);
+  if(QLT.includes("lambda-flipped")) add("info","The air-fuel reading was logged upside down","Its values only make sense as 1 divided by the reading, so the app flipped them into an equivalence ratio. A diesel that runs lean reads above 1 on this scale.","Nothing to do. Check the reader's manual if you want to confirm what it logs.",null);
+  if(QLT.includes("lambda")) add("info","The air-fuel sensor reading was ignored","Its values sit far outside any range a diesel can produce, so it can't be trusted. Fuel is estimated from air flow and engine load instead.","Nothing to do. If your reader can log a different air-fuel reading, the app will use it when it looks sensible.",null);
+  if(QLT.includes("throttle")) add("warn","The throttle reading is not moving","It stays at about the same value the whole drive, while speed, revs and engine load all change. So it is probably a stuck or misread value from the reader, not what the pedal is doing. It was ignored.","Check the reader's throttle or accelerator reading on a scan tool while driving. If it moves there, the logger is reading the wrong code.",null);
   if(GAPS.length) add("info","Logging stopped "+GAPS.length+" time"+(GAPS.length>1?"s":"")+" (longest gap "+mins(Math.max(...GAPS.map(g=>g.secs)))+")","Only the recorded driving is counted, and the route line is broken at each gap instead of being drawn across it.","Keep the reader connected for the whole journey so one drive stays one record.",null);
   if(QLT.includes("gps")) add("info","Some GPS points were left off the map","Frozen or jumping positions would draw the wrong route, so they were removed. Distance and fuel still come from the speed readings.","Nothing to do. A clear view of the sky helps the phone keep a steady position.",null);
   if(F.length<=1) add("good","Smooth, steady driving","No big fuel-wasting habits showed up in this drive.","Keep it up. Load more trips to spot patterns over time.",null);

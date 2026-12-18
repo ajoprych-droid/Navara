@@ -49,9 +49,10 @@ else {
   const s = T.toSeries(text);
   ok("parses 2,820 readings", s.t.length === 2820, s.t.length);
   ok("finds 3 logging gaps", s.gaps && s.gaps.length === 3, s.gaps && s.gaps.length);
-  ok("ignores the lambda column", s.found.lambda === false);
+  ok("flips the upside-down lambda column (kept)", s.found.lambda === true && s.lambdaFlipped === true);
+  ok("flipped lambda is around 2 to 5 for a lean diesel", (()=>{ const v=s.lambda.filter(isFinite).sort((a,b)=>a-b); const m=v[v.length>>1]; return m>2 && m<5; })(), "");
   ok("ignores the throttle column", s.found.throttle === false);
-  ok("notes both in quality list", (s.quality||[]).includes("lambda") && (s.quality||[]).includes("throttle"), s.quality);
+  ok("notes throttle and the flipped lambda in quality list", (s.quality||[]).includes("throttle") && (s.quality||[]).includes("lambda-flipped"), s.quality);
   ok("notes GPS fixes removed", (s.quality||[]).includes("gps"));
   // the stale first fix after the last gap (lat 52.11881) should be gone
   const lastGapStart = s.gaps[2].at;
@@ -61,7 +62,7 @@ else {
   const frozenI = s.t.findIndex(t => t >= 2240 && t <= 2250);
   ok("frozen GPS during trip 2 removed", isNaN(s.lat[frozenI]), s.lat[frozenI]);
   const sel = T.analyze(s, "diesel", 8.5);
-  ok("fuel comes from MAF (not the bad lambda)", sel.fuelSource === "maf", sel.fuelSource);
+  ok("fuel estimate unchanged by the flip (about 5.8 L/100 km)", Math.abs(sel.l100 - 5.8) < 0.15, sel.l100.toFixed(2));
   ok("distance is about 30.7 km", Math.abs(sel.km - 30.66) < 1.5, sel.km.toFixed(2));
   ok("route broken at gaps", sel.elev && sel.elev.route && sel.elev.route.filter(p => p.brk).length >= 1,
      sel.elev && sel.elev.route ? sel.elev.route.filter(p => p.brk).length : "no route");
@@ -129,7 +130,8 @@ section("3. Whole app still runs");
     catch (e) { err2 = e; }
     ok("page renders the real log without error", !err2, err2 && err2.message);
     ok("findings mention the logging gaps", text.includes("Logging stopped 3 times"), "");
-    ok("findings mention the ignored lambda", text.includes("air-fuel sensor reading was ignored"));
+    ok("findings mention the upside-down lambda", text.includes("logged upside down"));
+    ok("findings say the throttle is not moving", text.includes("throttle reading is not moving"));
   }
 }
 
