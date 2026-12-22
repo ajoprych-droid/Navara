@@ -192,7 +192,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
   <header class="top">
     <div class="lead">
       <h1>Navara Fuel Coach</h1>
-      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 22 Dec, 7:20 am</p>
+      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 22 Dec, 7:40 am</p>
       <p class="muted">Load a drive recorded with your OBD2 reader. You get charts of what the engine was doing, and plain-English reasons for where the fuel went.</p>
     </div>
     <div class="controls">
@@ -260,6 +260,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
       <div id="pickList" class="row"></div>
       <div class="row"><button id="rescanBtn" type="button">Search again</button><span class="muted small" id="pickNote"></span></div>
     </div>
+    <details id="btLogBox" class="hidden" open><summary class="small"><b>What the Bluetooth is doing</b> (take a screenshot of this and send it to Claude if it won't connect)</summary><pre id="btLog" class="small" style="white-space:pre-wrap;margin:6px 0 0;font-family:var(--mono);font-size:12px;line-height:1.4"></pre></details>
     <div class="gauges">
       <div class="tile"><span class="k">Speed</span><span class="v"><span id="gSpeed">–</span><small class="u-spd">mph</small></span></div>
       <div class="tile"><span class="k">Engine revs</span><span class="v"><span id="gRpm">–</span><small>rpm</small></span></div>
@@ -1809,7 +1810,7 @@ function drawIcon(){
 /* ---------- Live connection straight from a phone (Chrome on Android) using Web Bluetooth ---------- */
 /* Same steps as the laptop's reader program: read-only OBD2 requests, nothing is ever changed in the truck. */
 const phone={gen:0, run:false, dev:null, w:null, n:null, rx:"", kick:null, wake:null, isCan:false, gone:false, log:[], fails:0};
-function plog(m){ phone.log.push(new Date().toLocaleTimeString("en-GB")+"  "+m); if(phone.log.length>300) phone.log.shift(); }
+function plog(m){ phone.log.push(new Date().toLocaleTimeString("en-GB")+"  "+m); if(phone.log.length>300) phone.log.shift(); const b=document.getElementById("btLog"); if(b) b.textContent=phone.log.slice(-14).join("\n"); }
 const P_SVCS=[0xfff0,0xffe0,0x18f0,0xffe5,0xff12,0xbeef,"e7810a71-73ae-499d-8c15-faa9aef0c3f2","6e400001-b5a3-f393-e0a9-e50e24dcca9e","49535343-fe7d-4ae5-8fa9-9fafd205e455","0000ffe0-0000-1000-8000-00805f9b34fb"];
 const P_PREF=["fff0","ffe0","18f0","e781"];
 const P_NAMES={"0D":"speed","0C":"rpm","04":"load","11":"throttle","10":"maf","5E":"fuel","05":"coolant","0F":"intake","0B":"map","23":"rail","24":"lambda","33":"baro"};
@@ -1829,11 +1830,11 @@ async function pOpen(){
     plog(heard===true?"Reader is in range":heard===false?"Didn't hear the reader yet":"Can't listen for the reader on this phone");
     // Whatever it heard, go on and connect: some phones never report hearing the reader even when it's right there.
   }
-  for(let attempt=1; attempt<=2 && !server; attempt++){
+  for(let attempt=1; attempt<=1 && !server; attempt++){
     try{ try{ if(phone.dev.gatt.connected) phone.dev.gatt.disconnect(); }catch(e){}
       plog("Connecting to "+(phone.dev.name||"reader")+" (attempt "+attempt+")");
-      server=await withT(phone.dev.gatt.connect(),8000); plog("Connected");
-    }catch(e){ plog("Connect failed: "+(e&&e.name?e.name+": ":"")+(e&&e.message||e)); await sleep(1500); }
+      server=await withT(phone.dev.gatt.connect(),5000); plog("Connected");
+    }catch(e){ phone.lastErr=(e&&e.name?e.name+": ":"")+(e&&e.message||e); plog("Connect failed: "+phone.lastErr); }
   }
   if(!server) return false;
   let svcs=[];
@@ -1917,11 +1918,10 @@ async function phoneLoop(){
     let ok=false; try{ ok=await pOpen(); }catch(e){ ok=false; }
     if(!alive()) break;
     if(!ok){ try{ phone.dev.gatt.disconnect(); }catch(e){} phone.fails=(phone.fails||0)+1; $("btReportBtn").classList.remove("hidden");
-      pEmit({type:"status",state:"no_reader",msg: phone.fails<3
-        ? "Can't reach the reader yet (try "+phone.fails+"). Check nothing else is connected to it, like the laptop app or Car Scanner, and that the key is on. Trying again…"
-        : "Still can't reach the reader after "+phone.fails+" tries. Unplug the reader, plug it back in, then switch your phone's Bluetooth off and on. It keeps trying by itself."});
-      await sleep(5000); continue; }
-    phone.fails=0;
+      $("btLogBox").classList.remove("hidden");
+      pEmit({type:"status",state:"no_reader",msg:"Trying to reach "+(phone.dev.name||"the reader")+"… try "+phone.fails+". It keeps trying by itself every few seconds. Check the key is on and the reader's light is on."+(phone.fails>=6?" Still nothing? Unplug the reader and plug it back in.":"")});
+      await sleep(2500); continue; }
+    phone.fails=0; $("btLogBox").classList.add("hidden");
     try{
       let r=await pSend("ATZ",3000); plog("Reply to ATZ: "+JSON.stringify(r.slice(0,60))); if(!/ELM|OBD|v\d/.test(r)){ r=await pSend("ATI",2000); plog("Reply to ATI: "+JSON.stringify(r.slice(0,60))); }
       const readerId=r.replace(/^\s*AT[ZI]\s*/,"").replace(/\s+/g," ").trim()||"OBD2 reader";
@@ -2230,7 +2230,7 @@ async function sendLiveToClaude(btn){
 document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible" && live.drive) live.lastEngineWall=Date.now(); });
 
 /* ---------- keep the app up to date by itself ---------- */
-const APP_VERSION="2026-12-22b";
+const APP_VERSION="2026-12-22c";
 async function checkForUpdate(){
   if(location.protocol!=="https:" || live.drive) return;   // never reload in the middle of a drive
   try{ const r=await fetch("index.html?v="+Date.now(),{cache:"no-store"}); if(!r.ok) return;
