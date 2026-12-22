@@ -192,7 +192,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
   <header class="top">
     <div class="lead">
       <h1>Navara Fuel Coach</h1>
-      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 22 Dec, 9:15 am</p>
+      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 22 Dec, 10:05 pm</p>
       <p class="muted">Load a drive recorded with your OBD2 reader. You get charts of what the engine was doing, and plain-English reasons for where the fuel went.</p>
     </div>
     <div class="controls">
@@ -1842,26 +1842,40 @@ async function pOpen(){
   plog("Services: "+(svcs.map(x=>x.uuid).join(", ")||"none"));
   let good=""; try{ good=localStorage.getItem("nfc-phone-svc")||""; }catch(e){}
   phone.bad=phone.bad||new Set();
+  if(!phone.modeLoaded){ phone.modeLoaded=true; try{ if(localStorage.getItem("nfc-phone-read")) phone.readMode=true; }catch(e){} }
   const rank=x=>{ const u=String(x.uuid).toLowerCase(); if(u===good) return -1; if(phone.bad.has(u)) return 200; const i=P_PREF.findIndex(q=>u.includes(q)); return i<0?99:i; };
-  svcs=svcs.slice().sort((x,y)=>rank(x)-rank(y));
+  svcs=svcs.slice().sort((x,y)=>rank(x)-rank(y)).filter(x=>!/^0000180[01af]-/.test(String(x.uuid)));
+  // Look at what each channel offers (reading the list is quick and doesn't get stuck)
+  const opts=[];
   for(const svc of svcs){
-    if(/^0000180[01af]-/.test(String(svc.uuid))) continue;
     if(!phone.dev.gatt.connected){ plog("Connection dropped, reconnecting"); return false; }
-    let chars; try{ chars=await withT(svc.getCharacteristics(),4000); }catch(e){ plog("  "+svc.uuid+": couldn't read: "+(e&&e.message||e)); continue; }
-    plog("  "+svc.uuid+": "+chars.map(c=>c.uuid.slice(4,8)+"["+["read","write","writeWithoutResponse","notify","indicate"].filter(k=>c.properties[k]).join("/")+"]").join(" "));
+    let chars; try{ chars=await withT(svc.getCharacteristics(),4000); }catch(e){ plog("  "+svc.uuid.slice(4,8)+": couldn't read: "+(e&&e.message||e)); continue; }
+    plog("  "+svc.uuid.slice(4,8)+": "+chars.map(c=>c.uuid.slice(4,8)+"["+["read","write","writeWithoutResponse","notify","indicate"].filter(k=>c.properties[k]).join("/")+"]").join(" "));
     const n=chars.find(c=>c.properties.notify||c.properties.indicate), w=chars.find(c=>c.properties.write||c.properties.writeWithoutResponse);
-    if(n && w){
-      try{ await withT(n.startNotifications(),4000); }
-      catch(e){ plog("  "+svc.uuid.slice(4,8)+" didn't answer ("+(e&&e.message||e)+"), trying the next channel");
-        phone.bad.add(String(svc.uuid).toLowerCase()); try{ localStorage.removeItem("nfc-phone-svc"); }catch(x){}
-        if(!phone.dev.gatt.connected) return false;   // reconnect and go straight to the next channel
-        continue; }
-      if(phone.n) try{ phone.n.removeEventListener("characteristicvaluechanged",pOnRx); }catch(e){}
-      n.addEventListener("characteristicvaluechanged",pOnRx);
-      phone.n=n; phone.w=w; plog("Using "+svc.uuid); try{ localStorage.setItem("nfc-phone-svc", String(svc.uuid).toLowerCase()); }catch(e){} return true;
-    }
+    const r=chars.find(c=>c.properties.read && (c.properties.write||c.properties.writeWithoutResponse)) || (w && chars.find(c=>c.properties.read));
+    opts.push({svc, id:String(svc.uuid).toLowerCase(), n, w, r});
   }
-  plog("No usable channel found on the reader");
+  if(!phone.readMode){
+    // Normal way: the reader sends its answers. Only ONE channel per connection: a stuck request blocks everything after it.
+    const o=opts.find(x=>x.n && x.w && !phone.bad.has(x.id));
+    if(o){
+      plog("Asking "+o.id.slice(4,8)+" to send its answers\u2026");
+      try{ await withT(o.n.startNotifications(),8000); }
+      catch(e){ plog("  "+o.id.slice(4,8)+" didn't answer ("+(e&&e.message||e)+"). Starting fresh with the next channel");
+        phone.bad.add(o.id); try{ localStorage.removeItem("nfc-phone-svc"); }catch(x){}
+        try{ phone.dev.gatt.disconnect(); }catch(x){}   // clears the stuck request
+        return false; }
+      if(phone.n) try{ phone.n.removeEventListener("characteristicvaluechanged",pOnRx); }catch(e){}
+      o.n.addEventListener("characteristicvaluechanged",pOnRx);
+      phone.n=o.n; phone.w=o.w; phone.r=null; plog("Using "+o.id); try{ localStorage.setItem("nfc-phone-svc", o.id); localStorage.removeItem("nfc-phone-read"); }catch(e){} return true;
+    }
+    plog("None of the channels would send answers. Switching to asking the reader for each answer instead");
+    phone.readMode=true; phone.bad.clear();
+  }
+  // Backup way: write a command, then keep reading the answer back.
+  const o=opts.find(x=>x.r && x.w && !phone.bad.has(x.id+"#r"));
+  if(o){ phone.n=null; phone.w=o.w; phone.r=o.r; phone.readSvc=o.id; plog("Using "+o.id.slice(4,8)+" in ask-and-read mode"); try{ localStorage.setItem("nfc-phone-read", o.id); }catch(e){} return true; }
+  plog("No usable channel found on the reader"); phone.readMode=false; phone.bad.clear(); try{ localStorage.removeItem("nfc-phone-read"); }catch(e){}
   return false;
 }
 function pOnRx(e){ phone.rx+=new TextDecoder().decode(e.target.value); const k=phone.kick; if(k&&phone.rx.includes(">")){ phone.kick=null; k(); } }
@@ -1872,7 +1886,16 @@ async function pSend(cmd, ms=2000){
   if(phone.w.properties.writeWithoutResponse && phone.w.writeValueWithoutResponse) await phone.w.writeValueWithoutResponse(data);
   else if(phone.w.writeValueWithResponse) await phone.w.writeValueWithResponse(data);
   else await phone.w.writeValue(data);
-  if(!phone.rx.includes(">")) await new Promise(r=>{ phone.kick=r; setTimeout(()=>{ if(phone.kick===r) phone.kick=null; r(); },ms); });
+  if(phone.r){
+    let last=phone.lastRead||"", t0=Date.now();   // ignore the previous answer still sitting there
+    while(Date.now()-t0<ms && !phone.rx.includes(">")){
+      await sleep(40); let v;
+      try{ v=new TextDecoder().decode(await phone.r.readValue()); }catch(e){ if(phone.gone) throw new Error("Reader disconnected"); continue; }
+      if(v && v!==last){ phone.rx+=v; last=v; }
+      else if(v && v===last && !phone.rx && Date.now()-t0>400 && v.includes(">")){ phone.rx=v; }   // same answer as last time: count it after a moment
+    }
+    phone.lastRead=last;
+  } else if(!phone.rx.includes(">")) await new Promise(r=>{ phone.kick=r; setTimeout(()=>{ if(phone.kick===r) phone.kick=null; r(); },ms); });
   return phone.rx.replace(/>/g,"").replace(/\0/g,"").trim();
 }
 async function pQuery(code, ms=1500){
@@ -1930,7 +1953,8 @@ async function phoneLoop(){
       await sleep(2500); continue; }
     phone.fails=0; $("btLogBox").classList.add("hidden");
     try{
-      let r=await pSend("ATZ",3000); plog("Reply to ATZ: "+JSON.stringify(r.slice(0,60))); if(!/ELM|OBD|v\d/.test(r)){ r=await pSend("ATI",2000); plog("Reply to ATI: "+JSON.stringify(r.slice(0,60))); }
+      let r=await pSend("ATZ",3000); plog("Reply to ATZ: "+JSON.stringify(r.slice(0,60)));
+      if(phone.r && !r){ const r2=await pSend("ATI",2000); if(!r2){ plog("No reply in ask-and-read mode on "+phone.readSvc.slice(4,8)); phone.bad.add(phone.readSvc+"#r"); throw new Error("no reply"); } r=r2; } if(!/ELM|OBD|v\d/.test(r)){ r=await pSend("ATI",2000); plog("Reply to ATI: "+JSON.stringify(r.slice(0,60))); }
       const readerId=r.replace(/^\s*AT[ZI]\s*/,"").replace(/\s+/g," ").trim()||"OBD2 reader";
       for(const c of ["ATE0","ATL0","ATS0","ATH0","ATAT1","ATSP0"]) await pSend(c,1500);
       pEmit({type:"status",state:"reader",msg:"Reader connected ("+readerId+"). Start the engine."});
@@ -2237,7 +2261,7 @@ async function sendLiveToClaude(btn){
 document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible" && live.drive) live.lastEngineWall=Date.now(); });
 
 /* ---------- keep the app up to date by itself ---------- */
-const APP_VERSION="2026-12-22d";
+const APP_VERSION="2026-12-22e";
 async function checkForUpdate(){
   if(location.protocol!=="https:" || live.drive) return;   // never reload in the middle of a drive
   try{ const r=await fetch("index.html?v="+Date.now(),{cache:"no-store"}); if(!r.ok) return;
