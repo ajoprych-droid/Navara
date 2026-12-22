@@ -192,7 +192,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
   <header class="top">
     <div class="lead">
       <h1>Navara Fuel Coach</h1>
-      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 22 Dec, 7:15 am</p>
+      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 22 Dec, 7:20 am</p>
       <p class="muted">Load a drive recorded with your OBD2 reader. You get charts of what the engine was doing, and plain-English reasons for where the fuel went.</p>
     </div>
     <div class="controls">
@@ -1824,10 +1824,10 @@ async function pOpen(){
     plog("Listening for "+(phone.dev.name||"the reader")+"…");
     const heard=await new Promise(res=>{ let done=false; const fin=v=>{ if(!done){ done=true; try{ phone.dev.removeEventListener("advertisementreceived",on); }catch(e){} res(v); } };
       const on=()=>fin(true); phone.dev.addEventListener("advertisementreceived",on);
-      phone.dev.watchAdvertisements().catch(()=>fin(null)); setTimeout(()=>fin(false),8000); });
+      try{ phone.dev.watchAdvertisements().catch(()=>fin(null)); }catch(e){ fin(null); } setTimeout(()=>fin(false),3000); });
     try{ if(phone.dev.watchingAdvertisements && phone.dev.unwatchAdvertisements) phone.dev.unwatchAdvertisements(); }catch(e){}
     plog(heard===true?"Reader is in range":heard===false?"Didn't hear the reader yet":"Can't listen for the reader on this phone");
-    if(heard===false) return false;   // not in range (or switched off): try again shortly
+    // Whatever it heard, go on and connect: some phones never report hearing the reader even when it's right there.
   }
   for(let attempt=1; attempt<=2 && !server; attempt++){
     try{ try{ if(phone.dev.gatt.connected) phone.dev.gatt.disconnect(); }catch(e){}
@@ -2230,7 +2230,7 @@ async function sendLiveToClaude(btn){
 document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible" && live.drive) live.lastEngineWall=Date.now(); });
 
 /* ---------- keep the app up to date by itself ---------- */
-const APP_VERSION="2026-12-22a";
+const APP_VERSION="2026-12-22b";
 async function checkForUpdate(){
   if(location.protocol!=="https:" || live.drive) return;   // never reload in the middle of a drive
   try{ const r=await fetch("index.html?v="+Date.now(),{cache:"no-store"}); if(!r.ok) return;
