@@ -192,7 +192,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
   <header class="top">
     <div class="lead">
       <h1>Navara Fuel Coach</h1>
-      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 22 Dec, 7:40 am</p>
+      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 22 Dec, 9:15 am</p>
       <p class="muted">Load a drive recorded with your OBD2 reader. You get charts of what the engine was doing, and plain-English reasons for where the fuel went.</p>
     </div>
     <div class="controls">
@@ -1812,7 +1812,7 @@ function drawIcon(){
 const phone={gen:0, run:false, dev:null, w:null, n:null, rx:"", kick:null, wake:null, isCan:false, gone:false, log:[], fails:0};
 function plog(m){ phone.log.push(new Date().toLocaleTimeString("en-GB")+"  "+m); if(phone.log.length>300) phone.log.shift(); const b=document.getElementById("btLog"); if(b) b.textContent=phone.log.slice(-14).join("\n"); }
 const P_SVCS=[0xfff0,0xffe0,0x18f0,0xffe5,0xff12,0xbeef,"e7810a71-73ae-499d-8c15-faa9aef0c3f2","6e400001-b5a3-f393-e0a9-e50e24dcca9e","49535343-fe7d-4ae5-8fa9-9fafd205e455","0000ffe0-0000-1000-8000-00805f9b34fb"];
-const P_PREF=["fff0","ffe0","18f0","e781"];
+const P_PREF=["e781","fff0","ffe0","18f0","ff12"];   // Vgate (IOS-Vlink) channel first
 const P_NAMES={"0D":"speed","0C":"rpm","04":"load","11":"throttle","10":"maf","5E":"fuel","05":"coolant","0F":"intake","0B":"map","23":"rail","24":"lambda","33":"baro"};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function pEmit(o){ if(phone.run) handleLine(JSON.stringify(o)); }
@@ -1840,18 +1840,25 @@ async function pOpen(){
   let svcs=[];
   try{ svcs=await withT(server.getPrimaryServices(),8000); }catch(e){ plog("Couldn't list services: "+(e&&e.message||e)); return false; }
   plog("Services: "+(svcs.map(x=>x.uuid).join(", ")||"none"));
-  const rank=x=>{ const u=String(x.uuid).toLowerCase(); const i=P_PREF.findIndex(q=>u.includes(q)); return i<0?99:i; };
+  let good=""; try{ good=localStorage.getItem("nfc-phone-svc")||""; }catch(e){}
+  phone.bad=phone.bad||new Set();
+  const rank=x=>{ const u=String(x.uuid).toLowerCase(); if(u===good) return -1; if(phone.bad.has(u)) return 200; const i=P_PREF.findIndex(q=>u.includes(q)); return i<0?99:i; };
   svcs=svcs.slice().sort((x,y)=>rank(x)-rank(y));
   for(const svc of svcs){
     if(/^0000180[01af]-/.test(String(svc.uuid))) continue;
-    let chars; try{ chars=await svc.getCharacteristics(); }catch(e){ plog("  "+svc.uuid+": couldn't read: "+(e&&e.message||e)); continue; }
+    if(!phone.dev.gatt.connected){ plog("Connection dropped, reconnecting"); return false; }
+    let chars; try{ chars=await withT(svc.getCharacteristics(),4000); }catch(e){ plog("  "+svc.uuid+": couldn't read: "+(e&&e.message||e)); continue; }
     plog("  "+svc.uuid+": "+chars.map(c=>c.uuid.slice(4,8)+"["+["read","write","writeWithoutResponse","notify","indicate"].filter(k=>c.properties[k]).join("/")+"]").join(" "));
     const n=chars.find(c=>c.properties.notify||c.properties.indicate), w=chars.find(c=>c.properties.write||c.properties.writeWithoutResponse);
     if(n && w){
-      try{ await n.startNotifications(); }catch(e){ plog("  notifications failed: "+(e&&e.message||e)); continue; }
+      try{ await withT(n.startNotifications(),4000); }
+      catch(e){ plog("  "+svc.uuid.slice(4,8)+" didn't answer ("+(e&&e.message||e)+"), trying the next channel");
+        phone.bad.add(String(svc.uuid).toLowerCase()); try{ localStorage.removeItem("nfc-phone-svc"); }catch(x){}
+        if(!phone.dev.gatt.connected) return false;   // reconnect and go straight to the next channel
+        continue; }
       if(phone.n) try{ phone.n.removeEventListener("characteristicvaluechanged",pOnRx); }catch(e){}
       n.addEventListener("characteristicvaluechanged",pOnRx);
-      phone.n=n; phone.w=w; plog("Using "+svc.uuid); return true;
+      phone.n=n; phone.w=w; plog("Using "+svc.uuid); try{ localStorage.setItem("nfc-phone-svc", String(svc.uuid).toLowerCase()); }catch(e){} return true;
     }
   }
   plog("No usable channel found on the reader");
@@ -2230,7 +2237,7 @@ async function sendLiveToClaude(btn){
 document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible" && live.drive) live.lastEngineWall=Date.now(); });
 
 /* ---------- keep the app up to date by itself ---------- */
-const APP_VERSION="2026-12-22c";
+const APP_VERSION="2026-12-22d";
 async function checkForUpdate(){
   if(location.protocol!=="https:" || live.drive) return;   // never reload in the middle of a drive
   try{ const r=await fetch("index.html?v="+Date.now(),{cache:"no-store"}); if(!r.ok) return;
