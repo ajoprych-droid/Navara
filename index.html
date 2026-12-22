@@ -192,7 +192,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
   <header class="top">
     <div class="lead">
       <h1>Navara Fuel Coach</h1>
-      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 18 Dec, 4:12 pm</p>
+      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 22 Dec, 7:15 am</p>
       <p class="muted">Load a drive recorded with your OBD2 reader. You get charts of what the engine was doing, and plain-English reasons for where the fuel went.</p>
     </div>
     <div class="controls">
@@ -236,6 +236,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
         <span class="chip" id="liveChip">Not connected</span>
         <button class="primary hidden" id="liveStart" type="button">Connect to my Navara</button>
         <button class="primary hidden" id="phoneBtn" type="button">Connect with Bluetooth</button>
+        <button class="hidden" id="otherReaderBtn" type="button">Different reader</button>
         <button class="primary hidden" id="liveSendBtn" type="button">Send drive so far to Claude</button>
         <button class="hidden" id="btReportBtn" type="button">Send Bluetooth report to Claude</button>
         <a class="btn primary hidden" id="chromeLink" href="intent://claude.ai/artifact/7FNFmuKW53Vk6cvPjAE5yL#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=https%3A%2F%2Fclaude.ai%2Fartifact%2F7FNFmuKW53Vk6cvPjAE5yL;end" target="_blank" rel="noopener">Open in Chrome for Bluetooth</a>
@@ -1819,6 +1820,15 @@ async function pOpen(){
   phone.gone=false;
   const withT=(pr,ms)=>Promise.race([pr,new Promise((_,rej)=>setTimeout(()=>rej(new Error("timed out after "+ms/1000+" s")),ms))]);
   let server=null;
+  if(phone.dev.watchAdvertisements && !phone.dev.gatt.connected){
+    plog("Listening for "+(phone.dev.name||"the reader")+"…");
+    const heard=await new Promise(res=>{ let done=false; const fin=v=>{ if(!done){ done=true; try{ phone.dev.removeEventListener("advertisementreceived",on); }catch(e){} res(v); } };
+      const on=()=>fin(true); phone.dev.addEventListener("advertisementreceived",on);
+      phone.dev.watchAdvertisements().catch(()=>fin(null)); setTimeout(()=>fin(false),8000); });
+    try{ if(phone.dev.watchingAdvertisements && phone.dev.unwatchAdvertisements) phone.dev.unwatchAdvertisements(); }catch(e){}
+    plog(heard===true?"Reader is in range":heard===false?"Didn't hear the reader yet":"Can't listen for the reader on this phone");
+    if(heard===false) return false;   // not in range (or switched off): try again shortly
+  }
   for(let attempt=1; attempt<=2 && !server; attempt++){
     try{ try{ if(phone.dev.gatt.connected) phone.dev.gatt.disconnect(); }catch(e){}
       plog("Connecting to "+(phone.dev.name||"reader")+" (attempt "+attempt+")");
@@ -1955,8 +1965,8 @@ function phoneStart(dev){
   if(phone.run) return;
   phone.dev=dev; phone.run=true; live.readerName=dev.name||"your reader";
   dev.addEventListener("gattserverdisconnected",()=>{ phone.gone=true; const k=phone.kick; if(k){ phone.kick=null; k(); } });
-  try{ localStorage.setItem("nfc-phone-dev", dev.id); }catch(e){}
-  $("phoneBtn").classList.add("hidden"); $("liveStop").classList.remove("hidden");
+  try{ localStorage.setItem("nfc-phone-dev", dev.id); if(dev.name) localStorage.setItem("nfc-phone-name", dev.name); }catch(e){}
+  $("phoneBtn").classList.add("hidden"); $("otherReaderBtn").classList.add("hidden"); $("liveStop").classList.remove("hidden");
   keepAwake();
   // the phone's GPS gives the route and the height for the hills chart
   try{ if(navigator.geolocation && phone.geoId==null) phone.geoId=navigator.geolocation.watchPosition(p=>{ const c=p.coords; phone.geo={lat:+c.latitude.toFixed(6), lon:+c.longitude.toFixed(6), alt:(c.altitude!=null&&isFinite(c.altitude))?+c.altitude.toFixed(1):null, at:Date.now()}; },()=>{},{enableHighAccuracy:true,maximumAge:5000}); }catch(e){}
@@ -1968,13 +1978,25 @@ function phoneStop(){
   try{ phone.dev && phone.dev.gatt.disconnect(); }catch(e){}
   if(phone.wake){ phone.wake.release().catch(()=>{}); phone.wake=null; }
 }
+// Only ever look for your own reader once it's known (saved by name); the first time, only OBD-looking readers are listed.
+function readerName(){ try{ return localStorage.getItem("nfc-phone-name")||""; }catch(e){ return ""; } }
+async function pickReader(any){
+  const name=readerName();
+  const opts = any ? {acceptAllDevices:true, optionalServices:P_SVCS}
+    : name ? {filters:[{name}], optionalServices:P_SVCS}
+    : {filters:[{namePrefix:"IOS-Vlink"},{namePrefix:"Vlink"},{namePrefix:"vLink"},{namePrefix:"V-LINK"},{namePrefix:"Android-Vlink"},{namePrefix:"OBD"},{namePrefix:"ELM"},{namePrefix:"Viecar"}], optionalServices:P_SVCS};
+  plog("Opening the Bluetooth picker ("+(any?"all devices":name?"only "+name:"OBD readers")+")");
+  const dev=await navigator.bluetooth.requestDevice(opts); plog("Picked: "+(dev.name||"(no name)")+" id "+dev.id); return dev;
+}
+function phoneBtnLabel(){ const n=readerName(); $("phoneBtn").textContent = n ? "Connect to "+n : "Connect with Bluetooth"; }
+$("otherReaderBtn").addEventListener("click",async()=>{ try{ const dev=await pickReader(true); try{ localStorage.setItem("nfc-phone-name", dev.name||""); }catch(e){} phoneBtnLabel(); phoneStart(dev); }catch(e){ if(e&&e.name!=="NotFoundError") setLiveMsg("Bluetooth didn't work: "+String(e&&e.message||e)); } });
 $("phoneBtn").addEventListener("click",async()=>{
   try{
-    plog("Opening the Bluetooth picker"); const dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true, optionalServices:P_SVCS}); plog("Picked: "+(dev.name||"(no name)")+" id "+dev.id);
+    const dev=await pickReader(false);
     phoneStart(dev);
   }catch(e){
     const n=e&&e.name;
-    if(n==="NotFoundError") setLiveMsg("No reader was chosen. Make sure the reader is plugged in and the key is on, then press Connect with Bluetooth and pick IOS-Vlink.");
+    if(n==="NotFoundError") setLiveMsg(readerName() ? readerName()+" wasn't found. Check the reader is plugged in and the key is on, then try again. Using a different reader? Press Different reader." : "No reader was chosen. Make sure the reader is plugged in and the key is on, then press Connect with Bluetooth and pick IOS-Vlink.");
     else if(n==="SecurityError"||n==="NotAllowedError"){ setLiveMsg("Bluetooth was blocked ("+String(e.message||n)+"). In your phone's Settings, check Chrome is allowed Bluetooth and Nearby devices, and that Bluetooth and Location are switched on, then try again."); }
     else setLiveMsg("Bluetooth didn't work: "+String(e&&e.message||e));
   }
@@ -1986,14 +2008,16 @@ async function initPhone(){
       : "This browser can't use Bluetooth. On an Android phone, open this page in Chrome to connect to the reader. Your saved trips and charts still work here.");
     return;
   }
-  $("phoneBtn").classList.remove("hidden");
-  setLiveMsg("Press Connect with Bluetooth and pick your reader (IOS-Vlink). Keep this page open with the screen on while you drive. It records, saves and explains each drive by itself.");
+  $("phoneBtn").classList.remove("hidden"); $("otherReaderBtn").classList.remove("hidden"); phoneBtnLabel();
+  setLiveMsg(readerName() ? "Press Connect to "+readerName()+". Keep this page open with the screen on while you drive. It records, saves and explains each drive by itself."
+    : "Press Connect with Bluetooth and pick your reader (IOS-Vlink). Keep this page open with the screen on while you drive. It records, saves and explains each drive by itself.");
   // Reconnect by itself to a reader chosen before, where the browser allows it
   try{
     const id=localStorage.getItem("nfc-phone-dev");
     if(id && navigator.bluetooth.getDevices){
       const devs=await navigator.bluetooth.getDevices(); const dev=devs.find(d=>d.id===id);
-      if(dev){ setLiveMsg("Reconnecting to "+(dev.name||"your reader")+" by itself…"); phoneStart(dev); }
+      if(dev){ setLiveMsg("Connecting to "+(dev.name||"your reader")+" by itself…"); phoneStart(dev); }
+      else plog("This phone didn't keep permission for the reader, so it needs one tap on Connect");
     }
   }catch(e){}
 }
@@ -2204,6 +2228,17 @@ async function sendLiveToClaude(btn){
 }
 // Going to another app (like Claude) and back mustn't end the drive.
 document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible" && live.drive) live.lastEngineWall=Date.now(); });
+
+/* ---------- keep the app up to date by itself ---------- */
+const APP_VERSION="2026-12-22a";
+async function checkForUpdate(){
+  if(location.protocol!=="https:" || live.drive) return;   // never reload in the middle of a drive
+  try{ const r=await fetch("index.html?v="+Date.now(),{cache:"no-store"}); if(!r.ok) return;
+    const m=(await r.text()).match(/const APP_VERSION="([^"]+)"/);
+    if(m && m[1]!==APP_VERSION && !live.drive){ setLiveMsg("Updating the app…"); setTimeout(()=>location.reload(),600); } }catch(e){}
+}
+checkForUpdate();
+document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible") checkForUpdate(); });
 
 /* ---------- tabs ---------- */
 function setView(v){
