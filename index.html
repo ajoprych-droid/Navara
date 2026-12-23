@@ -140,7 +140,11 @@ canvas{max-width:100%}
 .tabs button.on{color:var(--accent);background:color-mix(in srgb,var(--accent) 13%,transparent)}
 .wrap{padding-bottom:110px !important}
 body[data-view="main"] .wrap > :not(.top):not(.tabs):not(#live){display:none !important}
-body[data-view="trips"] .wrap > :is(.top,#live,#archive){display:none !important}
+body[data-view="trips"] .wrap > :is(.top,#live,#archive,#faults){display:none !important}
+body[data-view="faults"] .wrap > :not(.tabs):not(#faults){display:none !important}
+body:not([data-view="faults"]) #faults{display:none}
+.fault{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;border-bottom:1px solid var(--line);padding:10px 0}
+.fault .code{font-family:var(--display);font-size:1.7rem;font-weight:700}
 body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !important}
 .tripcards{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
 .trip{border:1px solid var(--line);border-left:6px solid var(--blue);border-radius:10px;padding:14px;display:grid;gap:8px;background:var(--panel)}
@@ -192,7 +196,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
   <header class="top">
     <div class="lead">
       <h1>Navara Fuel Coach</h1>
-      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 22 Dec, 10:05 pm</p>
+      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 23 Dec, 12:20 pm</p>
       <p class="muted">Load a drive recorded with your OBD2 reader. You get charts of what the engine was doing, and plain-English reasons for where the fuel went.</p>
     </div>
     <div class="controls">
@@ -224,6 +228,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
     <button type="button" role="tab" data-tab="main" class="on" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>Home</button>
     <button type="button" role="tab" data-tab="archive" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/></svg>Archive</button>
     <button type="button" role="tab" data-tab="trips" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20h18M6 17v-6M11 17V6M16 17v-9"/></svg>Trips</button>
+    <button type="button" role="tab" data-tab="faults" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></svg>Faults</button>
   </nav>
 
   <section class="panel live" id="live">
@@ -271,7 +276,15 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
       <div class="tile"><span class="k">This drive</span><span class="v"><span id="gKm">–</span><small class="u-dist">miles</small></span></div>
       <div class="tile"><span class="k">Turbo boost</span><span class="v"><span id="gBoost">–</span><small>bar</small></span></div>
       <div class="tile"><span class="k">Air going in</span><span class="v"><span id="gIntake">–</span><small>°C</small></span></div>
-      <div class="tile hero"><span class="k">This drive</span><span class="v"><span id="gAvg">–</span><small class="u-econ">mpg</small></span></div>
+      <div class="tile hero"><span class="k">This drive</span><span class="v"><span id="gAvg">–</span><small class="u-econ">mpg</small></span>
+        <div class="row" style="gap:6px;margin-top:6px"><input id="dashLive" type="number" inputmode="decimal" min="3" max="90" step="0.1" placeholder="Dash shows" aria-label="Fuel economy your dash shows" style="width:7.5em"><button id="dashLiveBtn" type="button">Match dash</button></div>
+        <span class="s" id="dashLiveNote">Reset your dash trip at the start, then type what it shows.</span></div>
+    </div>
+    <div id="moreBox" class="hidden" style="display:grid;gap:8px">
+      <h3>More from your engine</h3>
+      <div class="gauges" id="moreGauges"></div>
+      <details id="rawBox" class="hidden"><summary class="small"><b>Other readings your truck gives</b> (not decoded yet: send a drive to Claude to have them turned into gauges)</summary><div class="gauges" id="rawGauges" style="margin-top:8px"></div></details>
+      <details><summary class="small"><b>Everything your Navara reports</b></summary><p class="small" id="reportList" style="margin-top:6px"></p></details>
     </div>
     <p class="small" id="healthLine"><span class="muted">Engine health (check engine light and fault codes) shows here once the reader connects.</span></p>
     <div class="chartbox"><canvas id="cLive" aria-label="Live speed and fuel flow"></canvas></div>
@@ -386,6 +399,18 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
       <div class="chartbox"><canvas id="cTurbo" aria-label="Turbo boost, intake air temperature and fuel rail pressure over time"></canvas></div>
       <p class="legendnote" id="turboNote">Turbo boost is extra air pressure pushed into the engine when you accelerate. Fuel rail pressure is how hard the diesel is squirted into the engine.</p>
     </div>
+  </section>
+
+  <section class="panel" id="faults" style="display:grid;gap:12px">
+    <h2>Fault codes</h2>
+    <p class="muted small" id="faultLast">No check yet. The app reads the fault codes each time it connects to your truck, and every 10 minutes while you drive.</p>
+    <div class="row"><button class="primary" id="faultSend" type="button">Send fault codes to Claude</button><button id="faultReadNow" type="button">Read codes now</button><button id="faultClear" type="button">Clear this list</button></div>
+    <p class="small muted">Every code the truck has reported is kept here: stored codes (confirmed faults), pending codes (noticed but not yet confirmed) and permanent ones. Clearing this list only clears it in the app, never anything in the truck.</p>
+    <div id="faultList"></div>
+    <h2 style="margin-top:10px">Nissan's hidden data</h2>
+    <p class="muted small">Your truck's engine computer knows more than the standard readings, like particulate filter soot, fuel temperature and exhaust temperatures, but Nissan doesn't publish how to ask for them. This scan asks the engine computer, one by one, what extra data it will give. Do it parked with the engine running. It takes about 3 minutes and only reads, it never changes anything. Then send the results to Claude, and they can be turned into gauges.</p>
+    <div class="row"><button id="scanBtn" type="button">Look for Nissan's hidden data</button><button class="primary hidden" id="scanSend" type="button">Send scan results to Claude</button></div>
+    <p class="small" id="scanNote"></p>
   </section>
 
   <section class="panel" id="archive" style="display:grid;gap:12px">
@@ -504,9 +529,51 @@ function timeOf(s){
   const p=Date.parse(str); return isFinite(p)?p/1000:NaN;
 }
 
-const KEYS=["speed","rpm","coolant","load","throttle","maf","fuel","map","intake","rail","lambda","baro","lat","lon","alt"];
+/* Extra engine readings: whatever the truck reports beyond the main ones gets a gauge and is recorded. */
+const XPID={
+  "42":{k:"volt",n:"Battery / charging voltage",u:"V",dp:2,d:b=>(b[0]*256+b[1])/1000},
+  "46":{k:"ambient",n:"Outside air temperature",u:"\u00b0C",dp:0,d:b=>b[0]-40},
+  "5C":{k:"oilTemp",n:"Engine oil temperature",u:"\u00b0C",dp:0,d:b=>b[0]-40},
+  "2F":{k:"fuelLevel",n:"Fuel tank level",u:"%",dp:0,d:b=>b[0]*100/255},
+  "1F":{k:"runTime",n:"Time since engine start",u:"min",dp:0,d:b=>(b[0]*256+b[1])/60},
+  "49":{k:"pedalD",n:"Accelerator pedal",u:"%",dp:0,d:b=>b[0]*100/255},
+  "4A":{k:"pedalE",n:"Accelerator pedal (2nd sensor)",u:"%",dp:0,d:b=>b[0]*100/255},
+  "61":{k:"torqueDemand",n:"Torque asked for",u:"%",dp:0,d:b=>b[0]-125},
+  "62":{k:"torqueActual",n:"Torque delivered",u:"%",dp:0,d:b=>b[0]-125},
+  "63":{k:"torqueRef",n:"Engine reference torque",u:"Nm",dp:0,d:b=>b[0]*256+b[1]},
+  "2C":{k:"egrCmd",n:"EGR valve asked for",u:"%",dp:0,d:b=>b[0]*100/255},
+  "2D":{k:"egrErr",n:"EGR valve error",u:"%",dp:0,d:b=>b[0]*100/128-100},
+  "69":{multi:{egrCmd2:b=>b[1]*100/255, egrAct:b=>b[2]*100/255}, min:3, n:"EGR valve: asked for and actual"},
+  "70":{multi:{boostCmd:b=>(b[1]*256+b[2])*0.03125, boostAct:b=>(b[3]*256+b[4])*0.03125}, min:5, n:"Turbo boost: asked for and actual"},
+  "7A":{k:"dpfDiff",n:"Particulate filter (DPF) pressure difference",u:"kPa",dp:2,min:3,d:b=>(b[1]*256+b[2])/100},
+  "7C":{k:"dpfTemp",n:"Particulate filter (DPF) temperature",u:"\u00b0C",dp:0,d:b=>(b[0]*256+b[1])/10-40},
+  "78":{k:"egt",n:"Exhaust gas temperature",u:"\u00b0C",dp:0,min:3,d:b=>(b[1]*256+b[2])/10-40},
+  "3C":{k:"catTemp",n:"Catalyst temperature",u:"\u00b0C",dp:0,d:b=>(b[0]*256+b[1])/10-40},
+  "5D":{k:"injTiming",n:"Fuel injection timing",u:"\u00b0",dp:1,d:b=>(b[0]*256+b[1])/128-210},
+  "43":{k:"absLoad",n:"Absolute engine load",u:"%",dp:0,d:b=>(b[0]*256+b[1])*100/255},
+  "44":{k:"cmdLambda",n:"Air-fuel ratio asked for",u:"\u03bb",dp:2,d:b=>(b[0]*256+b[1])*2/65536},
+  "45":{k:"relThrottle",n:"Relative throttle",u:"%",dp:0,d:b=>b[0]*100/255},
+  "4C":{k:"throttleCmd",n:"Throttle valve asked for",u:"%",dp:0,d:b=>b[0]*100/255},
+  "59":{k:"railAbs",n:"Fuel rail pressure (absolute)",u:"MPa",dp:1,d:b=>(b[0]*256+b[1])*10/1000},
+  "22":{k:"railRel",n:"Fuel rail pressure (relative)",u:"kPa",dp:0,d:b=>(b[0]*256+b[1])*0.079},
+  "73":{k:"exhPress",n:"Exhaust pressure",u:"kPa",dp:2,min:3,d:b=>(b[1]*256+b[2])/100},
+  "7F":{k:"engHours",n:"Total engine running time",u:"h",dp:0,min:5,d:b=>(b[1]*16777216+b[2]*65536+b[3]*256+b[4])/3600},
+  "A6":{k:"odo",n:"Odometer",u:"km",dp:0,min:4,d:b=>(b[0]*16777216+b[1]*65536+b[2]*256+b[3])/10},
+  "4D":{k:"milTime",n:"Time with check engine light on",u:"min",dp:0,d:b=>b[0]*256+b[1]},
+  "4E":{k:"clearTime",n:"Time since fault codes cleared",u:"min",dp:0,d:b=>b[0]*256+b[1]}
+};
+const XMULTI={egrCmd2:{n:"EGR valve asked for",u:"%",dp:0}, egrAct:{n:"EGR valve actual",u:"%",dp:0},
+  boostCmd:{n:"Turbo boost asked for",u:"bar",dp:2,show:v=>Math.max(0,(v-101.3)/100),col:"Turbo boost asked for (kPa abs)"},
+  boostAct:{n:"Turbo boost actual",u:"bar",dp:2,show:v=>Math.max(0,(v-101.3)/100),col:"Turbo boost actual (kPa abs)"}};
+const XINFO={}; for(const c in XPID){ const x=XPID[c]; if(x.multi){ for(const k in x.multi) XINFO[k]=Object.assign({code:c},XMULTI[k]); } else XINFO[x.k]={code:c,n:x.n,u:x.u,dp:x.dp}; }
+const XKEYS=Object.keys(XINFO);
+const PID_NAMES={"04":"Engine load","05":"Coolant temperature","0B":"Turbo / manifold pressure","0C":"Engine revs","0D":"Speed","0F":"Intake air temperature","10":"Air flow (MAF)","11":"Throttle valve","23":"Fuel rail pressure","24":"Air-fuel sensor","33":"Air pressure (for hills)","5E":"Fuel rate",
+  "01":"Check engine light and fault count","21":"Distance with check engine light on","30":"Warm-ups since codes cleared","31":"Distance since codes cleared","1C":"OBD standard","13":"Oxygen sensors fitted","1D":"Oxygen sensors fitted","41":"Self-test status","51":"Fuel type","5F":"Emission standard","1E":"Auxiliary input"};
+for(const c in XPID) PID_NAMES[c]=XPID[c].n;
+const KEYS=["speed","rpm","coolant","load","throttle","maf","fuel","map","intake","rail","lambda","baro","lat","lon","alt"].concat(XKEYS);
 const DIG={lat:6,lon:6};
 const COLS={speed:"Speed (km/h)",rpm:"Engine RPM",coolant:"Coolant (C)",load:"Engine load (%)",throttle:"Throttle (%)",maf:"MAF (g/s)",fuel:"Fuel rate (L/h)",map:"Manifold pressure MAP (kPa)",intake:"Intake air temp (C)",rail:"Fuel rail pressure (MPa)",lambda:"Lambda",baro:"Barometric pressure (kPa)",lat:"Latitude",lon:"Longitude",alt:"Altitude (m)"};
+for(const k of XKEYS) COLS[k]=XINFO[k].col||(XINFO[k].n+" ("+XINFO[k].u+")");
 function emptySeries(){ const o={t:[]}; KEYS.forEach(k=>o[k]=[]); return o; }
 const MATCH = {
   baro:    h => /baro|atmospheric/i.test(h),
@@ -590,6 +657,7 @@ function toSeries(text){
     alt: findCol(lower,"alt")
   };
   if(idx.time<0) idx.time = lower.findIndex(h=>/time/.test(h));
+  for(const k of XKEYS) if(!(k in idx)) idx[k]=lower.indexOf(COLS[k].toLowerCase());
   const out=emptySeries();
   const last={};
   let dayAdd=0, prevT=null;
@@ -831,8 +899,8 @@ function analyze(s, engine, expected){
   let fuelSource = s.found.fuel ? "sensor" : (s.found.maf ? (s.found.lambda ? "lambda" : "maf") : "none");
   const lph = new Array(n);
   for(let i=0;i<n;i++){
-    if(fuelSource==="sensor") lph[i]=s.fuel[i];
-    else if(fuelSource!=="none") lph[i]=estFuelLph(s.maf[i], s.load[i], s.lambda[i], diesel);
+    if(fuelSource==="sensor"){ lph[i]=sane(s.fuel[i]); if(!isFinite(lph[i]) && s.found.maf) lph[i]=(s.maf[i]>MAX_MAF)?NaN:sane(estFuelLph(s.maf[i], s.load[i], s.lambda[i], diesel)); }
+    else if(fuelSource!=="none") lph[i]=(s.maf[i]>MAX_MAF)?NaN:sane(estFuelLph(s.maf[i], s.load[i], s.lambda[i], diesel));
     else lph[i]=NaN;
   }
   const R={n, duration:0, km:0, litres:0, idleSec:0, idleL:0, coldSec:0, coldL:0, coldKm:0, fastL:0, fastKm:0, hardL:0, hardKm:0, normalL:0, normalKm:0,
@@ -1243,6 +1311,29 @@ $("calBtn").addEventListener("click",()=>{
   saveCal(); run();
   $("calNote").textContent="Done. The app said "+U.econ(before)+", your dash said "+fmt(shown)+" "+U.econUnit+". "+calText();
 });
+// Match the dash from the live "This drive" box: corrects the app's fuel figure from now on.
+$("dashLiveBtn").addEventListener("click",()=>{
+  const note=$("dashLiveNote"), shown=parseFloat($("dashLive").value), dash=U.toL100(shown);
+  if(!(dash>=2 && dash<=60)){ note.textContent=U.uk?"Type the mpg your dash shows.":"Type the L/100 km your dash shows."; return; }
+  const d=live.drive, useLive=!!(d && !d.sim && d.km>=0.5 && d.L>0);
+  const km = useLive ? d.km : (state.result&&!state.isSample ? state.result.km : 0);
+  const appL100 = useLive ? d.L/d.km*100 : (state.result&&!state.isSample ? state.result.l100 : NaN);
+  if(!isFinite(appL100)){ note.textContent="Drive a little first, then type what your dash shows."; return; }
+  // Always keep the comparison, so the difference can be studied
+  const entry={at:Date.now(), km:+km.toFixed(2), app_mpg:+U.econNum(appL100).toFixed(1), dash_mpg:+U.econNum(dash).toFixed(1), app_L100:+appL100.toFixed(2), dash_L100:+dash.toFixed(2), ratio_dash_to_app:+(dash/appL100).toFixed(3), correction_before:+cal.factor.toFixed(3), live:useLive};
+  let log=[]; try{ log=JSON.parse(localStorage.getItem("nfc-dash-log")||"[]"); }catch(e){}
+  log.push(entry); try{ localStorage.setItem("nfc-dash-log",JSON.stringify(log.slice(-200))); }catch(e){}
+  const diff=U.econNum(dash)-U.econNum(appL100);
+  let msg="App: "+U.econ(appL100)+" "+U.econUnit+" \u00b7 Dash: "+fmt(shown)+" "+U.econUnit+" \u00b7 Difference: "+(diff>=0?"+":"")+fmt(diff)+" "+U.econUnit+". Saved.";
+  const sample=dash/(appL100/cal.factor);
+  if(sample>0.4 && sample<2.5){
+    const old=cal.factor; cal.factor=clamp((cal.factor*cal.n+sample)/(cal.n+1),0.5,2); cal.n++; saveCal();
+    if(useLive){ d.L*=cal.factor/old; $("gAvg").textContent=U.econ(d.L/d.km*100); } else run();
+    msg+=" The app now corrects its figure to match your dash. "+calText();
+  } else msg+=" That gap is too big to be normal, so a reading is coming through wrong. Press Send drive so far to Claude so the difference can be looked at.";
+  note.textContent=msg;
+});
+function dashLog(){ try{ return JSON.parse(localStorage.getItem("nfc-dash-log")||"[]"); }catch(e){ return []; } }
 $("calReset").addEventListener("click",()=>{ cal.factor=1; cal.n=0; saveCal(); run(); $("calNote").textContent="Correction cleared. "+calText(); });
 function run(){
   if(!state.series) return;
@@ -1481,9 +1572,13 @@ function setChip(text, cls){ const c=$("liveChip"); c.textContent=text; c.classN
 function setLiveMsg(t){ $("liveMsg").textContent=t; }
 function gauge(id,v,d){ $(id).textContent=(v==null||!isFinite(v))?"–":fmt(v,d); }
 function stamp(ms){ const d=new Date(ms), p=n=>String(n).padStart(2,"0"); return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+" "+p(d.getHours())+"."+p(d.getMinutes()); }
+// A 2.3 diesel can't burn more than about 40 L/h even flat out, so anything beyond that is a garbled reading and is ignored.
+const MAX_LPH=40, MAX_MAF=250;
+function sane(v){ return (isFinite(v) && v>=0 && v<=MAX_LPH) ? v : NaN; }
 function estLph(r){
-  if(isFinite(r.fuel)) return r.fuel;
-  return estFuelLph(r.maf, r.load, r.lambda, $("engine").value==="diesel");
+  if(isFinite(r.fuel)){ const v=sane(r.fuel); if(isFinite(v)) return v; }   // garbled fuel-rate reading: fall back to air flow
+  if(isFinite(r.maf) && r.maf>MAX_MAF) return NaN;
+  return sane(estFuelLph(r.maf, r.load, r.lambda, $("engine").value==="diesel"));
 }
 function resetLiveChart(){
   if(typeof Chart==="undefined") return;
@@ -1579,6 +1674,7 @@ function onRow(row){
   if(isFinite(r.coolant)) gauge("gTemp",r.coolant,0);
   showGear(r.rpm, r.speed, r.load);
   paintBoard(r, lph);
+  updateMoreGauges(row);
   if(!d) return;
   showWarm(d, row.t, r.coolant);
   if(engineOn) live.lastEngineWall=Date.now();
@@ -1650,8 +1746,9 @@ async function finishDrive(){
 function handleLine(line){
   let m; try{ m=JSON.parse(line); }catch(e){ return; }
   if(m.type==="data") onRow(m);
-  else if(m.type==="health"){ live.health=m; renderHealth(m); }
-  else if(m.type==="connected"){ setChip(live.drive?"Recording drive":"Engine on","on"); setLiveMsg("Connected to "+String(live.readerName||"your reader")+" ("+String(m.reader||"OBD2")+"). The engine is answering."); }
+  else if(m.type==="health"){ live.health=m; renderHealth(m); logFaults(m); }
+  else if(m.type==="connected" && Array.isArray(m.supported)) renderReports(m.supported.map(String));
+  if(m.type==="connected"){ setChip(live.drive?"Recording drive":"Engine on","on"); setLiveMsg("Connected to "+String(live.readerName||"your reader")+" ("+String(m.reader||"OBD2")+"). The engine is answering."); }
   else if(m.type==="status"){
     const map={connecting:["Connecting","wait"],no_reader:["Waiting for reader","wait"],reader:["Reader connected","wait"],no_ecu:["Engine off","wait"],lost:["Connection lost","off"],error:["Problem","off"]};
     const s=map[m.state]||["Working","wait"];
@@ -1917,19 +2014,22 @@ function pDecode(code, b){
 }
 async function pSupported(){
   const sup={};
-  for(const base of [0,0x20,0x40]){
-    const q=await pQuery(base.toString(16).toUpperCase().padStart(2,"0"),4000);
+  for(const base of [0,0x20,0x40,0x60,0x80,0xA0,0xC0]){
+    const hex=base.toString(16).toUpperCase().padStart(2,"0");
+    if(base>0 && !sup[hex]) break;   // the truck says whether the next block exists
+    const q=await pQuery(hex,4000);
     if(!q.ok || q.bytes.length<4) break;
     for(let i=0;i<32;i++){ if((q.bytes[Math.floor(i/8)]>>(7-i%8))&1) sup[(base+i+1).toString(16).toUpperCase().padStart(2,"0")]=true; }
   }
   return sup;
 }
-async function pDtcs(){
-  const r=await pSend("03",5000); const codes=[]; const lines=r.split(/[\r\n]+/).map(x=>x.trim()).filter(Boolean); const chunks=[];
+async function pDtcs(mode){
+  mode=mode||"03"; const resp=(0x40+parseInt(mode,16)).toString(16).toUpperCase();
+  const r=await pSend(mode,5000); const codes=[]; const lines=r.split(/[\r\n]+/).map(x=>x.trim()).filter(Boolean); const chunks=[];
   if(phone.isCan){
     let hex=""; for(const l of lines){ if(/^[0-9A-Fa-f]{3}$/.test(l)) continue; hex+=l.replace(/^\d+:/,"").replace(/[^0-9A-Fa-f]/g,""); }
-    hex=hex.toUpperCase(); const i=hex.indexOf("43"); if(i>=0){ let d=hex.slice(i+2); if(d.length>=2) d=d.slice(2); chunks.push(d); }
-  } else { for(const l of lines){ const h=l.replace(/[^0-9A-Fa-f]/g,"").toUpperCase(); const i=h.indexOf("43"); if(i>=0) chunks.push(h.slice(i+2)); } }
+    hex=hex.toUpperCase(); const i=hex.indexOf(resp); if(i>=0){ let d=hex.slice(i+2); if(d.length>=2) d=d.slice(2); chunks.push(d); }
+  } else { for(const l of lines){ const h=l.replace(/[^0-9A-Fa-f]/g,"").toUpperCase(); const i=h.indexOf(resp); if(i>=0) chunks.push(h.slice(i+2)); } }
   for(const d of chunks) for(let k=0;k+4<=d.length;k+=4){ const w=d.substr(k,4); if(w==="0000") continue; const b1=parseInt(w.substr(0,2),16); const code="PCBU"[b1>>6]+((b1>>4)&3)+w.slice(1); if(!codes.includes(code)) codes.push(code); }
   return codes;
 }
@@ -1939,7 +2039,10 @@ async function pHealth(sup){
   if(sup["21"]){ q=await pQuery("21"); if(q.ok&&q.bytes.length>=2) h.kmWithMil=q.bytes[0]*256+q.bytes[1]; }
   if(sup["30"]){ q=await pQuery("30"); if(q.ok) h.warmupsSinceClear=q.bytes[0]; }
   if(sup["31"]){ q=await pQuery("31"); if(q.ok&&q.bytes.length>=2) h.kmSinceClear=q.bytes[0]*256+q.bytes[1]; }
-  h.codes=await pDtcs(); pEmit(h);
+  h.codes=await pDtcs("03");
+  try{ h.pending=await pDtcs("07"); }catch(e){ h.pending=[]; }     // faults the engine has noticed but not yet confirmed
+  try{ h.permanent=await pDtcs("0A"); }catch(e){ h.permanent=[]; } // faults that clearing codes doesn't wipe
+  pEmit(h);
 }
 async function phoneLoop(){
   const my=++phone.gen; const alive=()=>phone.run && my===phone.gen;
@@ -1966,14 +2069,26 @@ async function phoneLoop(){
       }
       if(!alive()) break;
       const fast=["0D","0C","04","10","5E","0B","24"].filter(c=>sup[c]), slow=["05","0F","11","23","33"].filter(c=>sup[c]);
+      const NOT_GAUGES=["00","20","40","60","80","A0","C0","E0","01","21","30","31","1C","13","1D","1E","41","51","5F"];
+      const extras=Object.keys(sup).filter(c=>!P_NAMES[c] && !NOT_GAUGES.includes(c)).sort();
+      plog("Your truck reports "+Object.keys(sup).length+" readings; "+extras.length+" extra gauges");
       const dp=await pSend("ATDPN",1500); phone.isCan=/[6-9A-C]\s*$/.test(dp);
       pEmit({type:"connected", reader:readerId, protocol:dp, supported:Object.keys(sup).sort()});
       try{ await pHealth(sup); }catch(e){}
       let cycle=0, fails=0;
       while(alive()){
+        if(phone.healthReq){ phone.healthReq=false; try{ await pHealth(sup); }catch(e){} }
+        if(phone.scanReq){ phone.scanReq=false; try{ await runScan(); }catch(e){ scanNote("The scan stopped: "+(e&&e.message||e)); } }
         if(cycle>0 && cycle%600===0){ try{ await pHealth(sup); }catch(e){} }
-        const row={type:"data", t:Date.now()/1000}; const list=fast.concat(cycle%5===0?slow:[]); let got=0;
-        for(const c of list){ const q=await pQuery(c,1200); if(q.ok){ const v=pDecode(c,q.bytes); if(v!=null&&isFinite(v)){ row[P_NAMES[c]]=Math.round(v*100)/100; got++; } } }
+        const row={type:"data", t:Date.now()/1000}; const ex=[];
+        if(extras.length){ for(const i of [cycle*2, cycle*2+1]){ const c=extras[i%extras.length]; if(!ex.includes(c)) ex.push(c); } }
+        const list=fast.concat(cycle%5===0?slow:[]).concat(ex); let got=0;
+        for(const c of list){ const q=await pQuery(c,1200); if(!q.ok) continue;
+          if(P_NAMES[c]){ const v=pDecode(c,q.bytes); if(v!=null&&isFinite(v)){ row[P_NAMES[c]]=Math.round(v*100)/100; got++; } continue; }
+          const x=XPID[c];
+          if(x && q.bytes.length>=(x.min||2)){ if(x.multi){ for(const k in x.multi){ const v=x.multi[k](q.bytes); if(isFinite(v)) row[k]=Math.round(v*1000)/1000; } } else { const v=x.d(q.bytes); if(isFinite(v)) row[x.k]=Math.round(v*1000)/1000; } }
+          else (row.raw=row.raw||{})[c]=q.bytes.map(n=>n.toString(16).toUpperCase().padStart(2,"0")).join(" ");
+        }
         if(got===0){ fails++; if(phone.gone) throw new Error("Reader disconnected"); if(fails>=3){ pEmit({type:"status",state:"no_ecu",msg:"The engine isn't answering. It's probably switched off."}); await sleep(2000); } if(fails>=20) throw new Error("No answer for a while"); }
         else { if(fails>0||cycle===0) plog("Getting readings ("+got+" values)"); fails=0; const G=phone.geo; if(G && Date.now()-G.at<15000){ row.lat=G.lat; row.lon=G.lon; if(G.alt!=null) row.alt=G.alt; } pEmit(row); }
         cycle++;
@@ -2153,6 +2268,7 @@ async function sendToClaude(h, btn){
         summary=tripSummary();
         summary.app_findings_detail=state.result.findings.map(f=>f.title+": "+f.why);
         summary.by_phase=phaseStats(s, state.result.lph);
+        summary.extra_readings=extraStats(s); summary.app_vs_dash_mpg=dashLog().slice(-20); summary.fault_codes_seen=Object.values(loadFaults()).map(f=>({code:f.code,type:f.type,last_seen:new Date(f.last).toISOString()}));
         summary.full_log="Every reading from this drive is in the attached CSV file (one row per reading: time in seconds, speed km/h, rpm, coolant, load, throttle, MAF, fuel rate, manifold pressure, intake air, fuel rail, lambda, air pressure, GPS).";
       } finally { Object.assign(state, keep); }
     }
@@ -2208,6 +2324,16 @@ function normCompare(R, s){
   if(n>=20){ const r=rpm/n; add("Idle revs (warm)", Math.round(r)+" rpm", "700\u2013950 rpm", r>=700&&r<=950?1:0.5, NORMS.idleRpm.src, r>950?"High idle when warm. Could be the engine still warming, a DPF clean, or a fault.":r<700?"Low idle. Watch for rough running.":""); }
   if(rn>=20){ const r=rail/rn; add("Fuel rail pressure at idle (warm)", fmt(r,0)+" MPa", "about 25\u201345 MPa", r>=25&&r<=45?1:0.5, NORMS.railIdle.src, r>45?"High at idle.":r<25?"Low at idle. Could point to the fuel filter or pump.":""); }
   if(isFinite(R.maxIntake)) add("Air going into the engine (hottest)", fmt(R.maxIntake,0)+" \u00b0C", "under 55 \u00b0C", R.maxIntake<=55?1:R.maxIntake<=65?0.5:0, NORMS.intake.src, R.maxIntake>55?"Check the intercooler isn't blocked by mud or a cover.":"");
+  // extra readings, when the truck reports them
+  const pairs=(a,b,cond)=>{ let n=0,sum=0; for(let i=0;i<s.t.length;i++){ if(isFinite(s[a][i])&&isFinite(s[b][i])&&cond(i)){ n++; sum+=s[b][i]-s[a][i]; } } return n>=20?sum/n:NaN; };
+  const bDiff=pairs("boostCmd","boostAct",i=>s.load[i]>=60);
+  if(isFinite(bDiff)) add("Turbo boost: actual against asked for (working hard)", (bDiff>=0?"+":"")+fmt(bDiff/100,2)+" bar", "within about 0.15 bar", Math.abs(bDiff)<=15?1:Math.abs(bDiff)<=30?0.5:0,
+    "general guide: a turbo that can't reach the boost the engine asks for points to a leak, a sticking turbo or its control", bDiff<-15?"Falling short of what the engine asks for. Check the intercooler hoses and the turbo.":"");
+  const eDiff=pairs("egrCmd2","egrAct",i=>(s.speed[i]||0)>=3);
+  if(isFinite(eDiff)) add("EGR valve: actual against asked for", (eDiff>=0?"+":"")+fmt(eDiff,0)+" %", "within about 10 %", Math.abs(eDiff)<=10?1:Math.abs(eDiff)<=20?0.5:0,
+    "general guide: an EGR valve that doesn't follow what's asked is usually sticking with carbon, a common fault on these engines", Math.abs(eDiff)>10?"The EGR valve isn't following what the engine asks. It may be sticking.":"");
+  let vN=0,vS=0; for(let i=0;i<s.t.length;i++){ if(isFinite(s.volt[i]) && s.rpm[i]>600){ vN++; vS+=s.volt[i]; } }
+  if(vN>=10){ const v=vS/vN; add("Charging voltage (engine running)", fmt(v,2)+" V", "13.5–14.8 V", v>=13.5&&v<=14.8?1:v>=13?0.5:0, "general guide for a 12 V alternator", v<13.5?"Low. The alternator or battery may need checking.":v>14.8?"High. The alternator's regulator may need checking.":""); }
   if(isFinite(R.l100)) add("Fuel economy", U.econ(R.l100)+" "+U.econUnit, "official "+U.econ(NORMS.officialL100)+" "+U.econUnit+" (real-world lower)", null, NORMS.officialSrc,
     "On a "+U.dist(R.km)+" "+U.distUnit+" drive. Short, cold or town drives always come in well under the official figure.");
   return rows;
@@ -2244,7 +2370,7 @@ async function sendLiveToClaude(btn){
     try{
       let exp=U.toL100(parseFloat($("expected").value)); if(!(exp>=2&&exp<=40)) exp=8.5;
       state.series=s; state.isSample=false; state.name="Drive so far"; R=state.result=analyze(s, $("engine").value, exp);
-      summary=tripSummary(); summary.app_findings_detail=R.findings.map(f=>f.title+": "+f.why); summary.by_phase=phaseStats(s, R.lph);
+      summary=tripSummary(); summary.app_findings_detail=R.findings.map(f=>f.title+": "+f.why); summary.by_phase=phaseStats(s, R.lph); summary.extra_readings=extraStats(s); summary.app_vs_dash_mpg=dashLog().slice(-20); if(phone.rawSeen) summary.undecoded_readings_latest_bytes=phone.rawSeen;
       summary.drive_status="Still driving: this is the drive so far, and the app is still recording.";
       summary.full_log="Every reading so far is in the attached CSV file.";
     } finally { Object.assign(state, keep); }
@@ -2260,8 +2386,139 @@ async function sendLiveToClaude(btn){
 // Going to another app (like Claude) and back mustn't end the drive.
 document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible" && live.drive) live.lastEngineWall=Date.now(); });
 
+/* ---------- gauges for every extra reading ---------- */
+function renderReports(list){
+  const P=$("reportList"); P.replaceChildren();
+  const codes=list.filter(c=>!/^(00|20|40|60|80|A0|C0|E0)$/.test(c));
+  P.append(el("span",null,"Your truck reports "+codes.length+" readings: "));
+  codes.forEach((c,i)=>{ P.append(el("span",null,(i?", ":"")+(PID_NAMES[c]||"reading 0x"+c))); });
+  const missing=Object.keys(XPID).filter(c=>!codes.includes(c)).map(c=>XPID[c].n);
+  if(missing.length){ P.append(el("br")); P.append(el("span","muted","Not given through the standard readings: "+missing.join(", ")+". Some of these may be available through Nissan's hidden data: see the Faults tab.")); }
+  $("moreBox").classList.remove("hidden");
+}
+function xScore(k,v,r){
+  if(k==="volt") return (r.rpm>500) ? (v>=13.5&&v<=14.8?1:v>=13?0.5:0) : (v>=12.4?1:v>=12?0.5:0);
+  if(k==="oilTemp") return v>115?0:v>=80?1:v>=60?0.5:0.25;
+  if(k==="egrErr") return Math.abs(v)<=10?1:Math.abs(v)<=25?0.5:0;
+  if(k==="dpfTemp") return v>650?0.5:1;
+  return null;
+}
+function updateMoreGauges(row){
+  const box=$("moreGauges"); let any=false;
+  for(const k of XKEYS){ const v=row[k]; if(!(typeof v==="number"&&isFinite(v))) continue; any=true;
+    const info=XINFO[k]; let t=document.getElementById("xg-"+k);
+    if(!t){ t=el("div","tile"); t.id="xg-"+k; t.append(el("span","k",info.n)); const vv=el("span","v"); vv.append(el("span"),el("small")); t.append(vv); box.append(t); }
+    let shown=info.show?info.show(v):v, unit=info.u;
+    if(k==="odo" && U.uk){ shown=v*MI; unit="miles"; }
+    const vs=t.querySelector(".v > span"); vs.textContent=fmt(shown,info.dp); t.querySelector(".v > small").textContent=unit;
+    paint(vs, xScore(k,v,row));
+  }
+  if(row.raw){ phone.rawSeen=Object.assign(phone.rawSeen||{}, row.raw); for(const c in row.raw){ any=true; let t=document.getElementById("xr-"+c);
+    if(!t){ t=el("div","tile"); t.id="xr-"+c; t.append(el("span","k",PID_NAMES[c]||"Reading 0x"+c)); t.append(el("span","s")); $("rawGauges").append(t); $("rawBox").classList.remove("hidden"); }
+    t.querySelector(".s").textContent="Raw: "+row.raw[c]; } }
+  if(any) $("moreBox").classList.remove("hidden");
+}
+function extraStats(s){
+  const out={};
+  for(const k of XKEYS){ const a=(s[k]||[]).filter(v=>isFinite(v)); if(a.length<3) continue;
+    let mn=Infinity,mx=-Infinity,sum=0; for(const v of a){ if(v<mn) mn=v; if(v>mx) mx=v; sum+=v; }
+    const info=XINFO[k], f=info.show||(x=>x), r=x=>+(+f(x)).toFixed(Math.max(info.dp,1));
+    out[info.n+" ("+info.u+")"]={min:r(mn), avg:r(sum/a.length), max:r(mx), readings:a.length}; }
+  return out;
+}
+
+/* ---------- fault codes kept on the phone ---------- */
+const DTC_TEXT={P0087:"Fuel rail pressure too low",P0088:"Fuel rail pressure too high",P0089:"Fuel pressure regulator performance",P0093:"Fuel system leak detected",
+  P0100:"Air flow (MAF) sensor circuit",P0101:"Air flow (MAF) sensor range/performance",P0102:"Air flow (MAF) sensor low",P0103:"Air flow (MAF) sensor high",
+  P0115:"Coolant temperature sensor circuit",P0116:"Coolant temperature sensor range/performance",P0117:"Coolant temperature sensor low",P0118:"Coolant temperature sensor high",
+  P0128:"Engine not reaching temperature (thermostat)",P0217:"Engine overheating",P0234:"Turbo overboost",P0299:"Turbo underboost",P0237:"Boost sensor low",P0238:"Boost sensor high",
+  P0201:"Injector 1 circuit",P0202:"Injector 2 circuit",P0203:"Injector 3 circuit",P0204:"Injector 4 circuit",P0263:"Injector 1 balance",P0266:"Injector 2 balance",P0269:"Injector 3 balance",P0272:"Injector 4 balance",
+  P0335:"Crankshaft position sensor",P0340:"Camshaft position sensor",P0016:"Crankshaft/camshaft timing mismatch (timing chain)",P0380:"Glow plug circuit",P0670:"Glow plug control module",P0671:"Glow plug 1",P0672:"Glow plug 2",P0673:"Glow plug 3",P0674:"Glow plug 4",
+  P0400:"EGR flow",P0401:"EGR flow too low",P0402:"EGR flow too high",P0403:"EGR circuit",P0404:"EGR valve range/performance",P0405:"EGR position sensor low",P0406:"EGR position sensor high",P0409:"EGR sensor circuit",
+  P0470:"Exhaust pressure sensor",P0471:"Exhaust pressure sensor range/performance",P0472:"Exhaust pressure sensor low",P0473:"Exhaust pressure sensor high",
+  P0544:"Exhaust temperature sensor circuit",P0545:"Exhaust temperature sensor low",P0546:"Exhaust temperature sensor high",P0562:"Battery voltage low",P0563:"Battery voltage high",P0606:"Engine computer fault",
+  P1453:"DPF pressure difference sensor (Nissan)",P2002:"Particulate filter efficiency low",P2031:"Exhaust temperature sensor 2",P242F:"Particulate filter ash restriction",
+  P2452:"DPF pressure sensor circuit",P2453:"DPF pressure sensor range/performance",P2454:"DPF pressure sensor low",P2455:"DPF pressure sensor high",P2458:"DPF regeneration taking too long",P2463:"Particulate filter soot build-up too high",
+  P0045:"Turbo boost control circuit",P0046:"Turbo boost control range/performance",P2262:"Turbo boost pressure not detected",P2263:"Turbo boost system performance",P0480:"Cooling fan circuit",
+  P0500:"Vehicle speed sensor",P0560:"System voltage",P0571:"Brake switch",P0603:"Engine computer memory",P0627:"Fuel pump control circuit",P0251:"Injection pump fuel metering",P0190:"Fuel rail pressure sensor circuit",P0191:"Fuel rail pressure sensor range/performance",P0192:"Fuel rail pressure sensor low",P0193:"Fuel rail pressure sensor high"};
+function loadFaults(){ try{ return JSON.parse(localStorage.getItem("nfc-faults")||"{}")||{}; }catch(e){ return {}; } }
+function logFaults(h){
+  const F=loadFaults(), now=Date.now();
+  const add=(c,type)=>{ const k=c+"|"+type; const f=F[k]||(F[k]={code:c,type,first:now,count:0}); f.last=now; f.count++; f.mil=!!h.mil; };
+  (h.codes||[]).forEach(c=>add(String(c),"stored")); (h.pending||[]).forEach(c=>add(String(c),"pending")); (h.permanent||[]).forEach(c=>add(String(c),"permanent"));
+  try{ localStorage.setItem("nfc-faults",JSON.stringify(F)); localStorage.setItem("nfc-faults-last",JSON.stringify({at:now, mil:!!h.mil, dtcCount:h.dtcCount||0, kmSinceClear:isFinite(h.kmSinceClear)?h.kmSinceClear:null, kmWithMil:isFinite(h.kmWithMil)?h.kmWithMil:null, warmupsSinceClear:isFinite(h.warmupsSinceClear)?h.warmupsSinceClear:null})); }catch(e){}
+  renderFaults();
+}
+function lastCheck(){ try{ return JSON.parse(localStorage.getItem("nfc-faults-last")||"null"); }catch(e){ return null; } }
+function renderFaults(){
+  const L=$("faultList"); if(!L) return; L.replaceChildren();
+  const list=Object.values(loadFaults()).sort((a,b)=>b.last-a.last), lc=lastCheck();
+  const when=t=>new Date(t).toLocaleString("en-GB",{day:"numeric",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"});
+  $("faultLast").textContent = lc ? "Last checked "+when(lc.at)+". Check engine light: "+(lc.mil?"ON":"off")+"."+(lc.kmSinceClear!=null?" Codes last cleared "+Math.round(U.distNum(lc.kmSinceClear)).toLocaleString()+" "+U.distUnit+" ago.":"")
+    : "No check yet. The app reads the fault codes each time it connects to your truck, and every 10 minutes while you drive.";
+  if(!list.length){ L.append(el("p","muted", lc ? "No fault codes so far. Good news." : "Nothing yet.")); return; }
+  const names={stored:"Stored (confirmed)",pending:"Pending (not yet confirmed)",permanent:"Permanent"};
+  for(const f of list){
+    const d=el("div","fault"), a=el("div");
+    a.append(el("div","code",f.code), el("div",null,DTC_TEXT[f.code]||"Ask Claude what this one means"), el("div","muted small","First seen "+when(f.first)+" \u00b7 last seen "+when(f.last)+" \u00b7 seen "+f.count+" time"+(f.count>1?"s":"")));
+    d.append(a, el("span","pill "+(f.type==="pending"?"warn":"bad"),names[f.type]||f.type)); L.append(d);
+  }
+}
+$("faultSend").addEventListener("click",async()=>{
+  const list=Object.values(loadFaults()).sort((a,b)=>b.last-a.last).map(f=>({code:f.code, type:f.type, app_meaning:DTC_TEXT[f.code]||null, first_seen:new Date(f.first).toISOString(), last_seen:new Date(f.last).toISOString(), times_seen:f.count, check_engine_light_on_then:f.mil}));
+  const text="Fault codes from my 2016 Nissan NP300 Navara D23, 2.3 dCi 160 PS single turbo (YS23DDT), from my Navara Fuel Coach app."+(list.length?"":" No codes have come up so far.")+"\n"+
+    "For each one: what does it mean, how serious is it, could it affect fuel use, and what should I check or ask a mechanic to look at?\n\n"+JSON.stringify({fault_codes:list, last_check:lastCheck()});
+  const ok=await shareOut("Navara fault codes", text, null); if(!ok) $("faultLast").textContent+=" Couldn't share from this phone.";
+});
+$("faultReadNow").addEventListener("click",()=>{ if(!phone.run){ $("faultLast").textContent="Connect to your truck on the Home screen first, then press Read codes now."; return; } phone.healthReq=true; $("faultLast").textContent="Reading the fault codes\u2026"; });
+{ let armed=false; $("faultClear").addEventListener("click",()=>{ if(!armed){ armed=true; $("faultClear").textContent="Tap again to clear"; setTimeout(()=>{ armed=false; $("faultClear").textContent="Clear this list"; },4000); return; }
+  try{ localStorage.removeItem("nfc-faults"); }catch(e){} armed=false; $("faultClear").textContent="Clear this list"; renderFaults(); }); }
+renderFaults();
+
+/* ---------- look for Nissan's hidden data (read-only scan of the engine computer) ---------- */
+function scanNote(t){ $("scanNote").textContent=t; }
+async function runScan(){
+  const hx=n=>n.toString(16).toUpperCase().padStart(2,"0"), ids=[];
+  for(let i=0;i<256;i++) ids.push("21"+hx(i));                                        // Nissan / Renault "local" readings
+  for(const hi of [0x20,0x21,0x24]) for(let i=0;i<256;i++) ids.push("22"+hx(hi)+hx(i)); // common manufacturer data blocks
+  for(let i=0x80;i<=0xA0;i++) ids.push("22F1"+hx(i));                                  // identity: part numbers, software
+  const found=[]; const t0=Date.now();
+  plog("Hidden-data scan: "+ids.length+" questions");
+  try{
+    await pSend("ATSH7E0",1500);   // talk to the engine computer directly
+    for(let i=0;i<ids.length && phone.run;i++){
+      if(i%8===0){ scanNote("Looking\u2026 "+i+" of "+ids.length+" asked, "+found.length+" answered. Keep the engine running."); live.lastEngineWall=Date.now(); }
+      const r=await pSend(ids[i],700), t=r.replace(/\s+/g," ").trim(), hex=t.replace(/[^0-9A-F]/gi,"").toUpperCase();
+      const want=hx(parseInt(ids[i].slice(0,2),16)+0x40)+ids[i].slice(2);
+      if(hex.includes(want)) found.push({ask:ids[i], answer:t});
+    }
+  } finally { try{ await pSend("ATSH7DF",1500); }catch(e){} }
+  const res={at:Date.now(), seconds:Math.round((Date.now()-t0)/1000), asked:ids.length, found};
+  try{ localStorage.setItem("nfc-scan",JSON.stringify(res)); }catch(e){}
+  plog("Hidden-data scan done: "+found.length+" answers");
+  showScan();
+}
+function showScan(){
+  let r=null; try{ r=JSON.parse(localStorage.getItem("nfc-scan")||"null"); }catch(e){}
+  if(!r){ return; }
+  scanNote("Last scan "+new Date(r.at).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})+": the engine computer answered "+r.found.length+" of "+r.asked+" questions. Send the results to Claude to turn them into gauges.");
+  $("scanSend").classList.toggle("hidden", !r.found.length);
+}
+$("scanBtn").addEventListener("click",()=>{
+  if(!phone.run){ scanNote("Connect to your truck on the Home screen first (engine running, parked), then press this again."); return; }
+  phone.scanReq=true; scanNote("Starting the scan\u2026");
+});
+$("scanSend").addEventListener("click",async()=>{
+  let r=null; try{ r=JSON.parse(localStorage.getItem("nfc-scan")||"null"); }catch(e){}
+  if(!r) return;
+  const text="Results of a read-only scan of the engine computer (header 7E0) on my 2016 Nissan NP300 Navara D23, 2.3 dCi 160 PS single turbo (YS23DDT), from my Navara Fuel Coach app, taken parked with the engine running. "+
+    "These are the manufacturer-specific readings that answered. Can you work out what they are (soot load, fuel temperature, exhaust temperatures and so on) and add gauges for them to my app?\n\n"+JSON.stringify(r);
+  const ok=await shareOut("Navara hidden-data scan", text, null); if(!ok) scanNote("Couldn't share from this phone.");
+});
+showScan();
+
 /* ---------- keep the app up to date by itself ---------- */
-const APP_VERSION="2026-12-22e";
+const APP_VERSION="2026-12-23c";
 async function checkForUpdate(){
   if(location.protocol!=="https:" || live.drive) return;   // never reload in the middle of a drive
   try{ const r=await fetch("index.html?v="+Date.now(),{cache:"no-store"}); if(!r.ok) return;
