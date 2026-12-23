@@ -196,7 +196,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
   <header class="top">
     <div class="lead">
       <h1>Navara Fuel Coach</h1>
-      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 23 Dec, 12:20 pm</p>
+      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 23 Dec, 12:30 pm</p>
       <p class="muted">Load a drive recorded with your OBD2 reader. You get charts of what the engine was doing, and plain-English reasons for where the fuel went.</p>
     </div>
     <div class="controls">
@@ -243,6 +243,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
         <button class="primary hidden" id="phoneBtn" type="button">Connect with Bluetooth</button>
         <button class="hidden" id="otherReaderBtn" type="button">Different reader</button>
         <button class="primary hidden" id="liveSendBtn" type="button">Send drive so far to Claude</button>
+        <button class="hidden" id="liveCopyBtn" type="button">Copy drive so far for Claude</button>
         <button class="hidden" id="btReportBtn" type="button">Send Bluetooth report to Claude</button>
         <a class="btn primary hidden" id="chromeLink" href="intent://claude.ai/artifact/7FNFmuKW53Vk6cvPjAE5yL#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=https%3A%2F%2Fclaude.ai%2Fartifact%2F7FNFmuKW53Vk6cvPjAE5yL;end" target="_blank" rel="noopener">Open in Chrome for Bluetooth</a>
         <button class="primary hidden" id="installBtn" type="button">Install as Windows app</button>
@@ -1497,6 +1498,7 @@ function renderHistory(){
     const row=el("div","row");
     if(h.csvPath || h.cloud || h.explanation){ const op=el("button","primary","Open this drive"); op.type="button"; op.addEventListener("click",()=>openTrip(h)); row.append(op); }
     const sc=el("button",null,"Send to Claude"); sc.type="button"; sc.addEventListener("click",()=>sendToClaude(h,sc)); row.append(sc);
+    const cc=el("button",null,"Copy for Claude"); cc.type="button"; cc.dataset.mode="copy"; cc.addEventListener("click",()=>sendToClaude(h,cc)); row.append(cc);
     const del=el("button",null,"Remove"); del.type="button"; let armed=false;
     del.addEventListener("click",async()=>{
       if(!armed){ armed=true; del.textContent="Tap again to remove"; setTimeout(()=>{ armed=false; del.textContent="Remove"; },4000); return; }
@@ -1664,7 +1666,7 @@ function onRow(row){
   const engineOn=r.rpm>300;
   let d=live.drive;
   if(!d && engineOn){
-    d=live.drive=newDrive(row.t); d.phone=!!phone.run; startCsv(d); resetLiveChart(); $("liveSendBtn").classList.toggle("hidden", !!d.sim);
+    d=live.drive=newDrive(row.t); d.phone=!!phone.run; startCsv(d); resetLiveChart(); $("liveSendBtn").classList.toggle("hidden", !!d.sim); $("liveCopyBtn").classList.toggle("hidden", !!d.sim);
     setChip("Recording drive","on"); setLiveMsg(d.sim?"Playing the example drive at high speed.":"Recording. Just drive; everything saves itself.");
   }
   const lph=estLph(r);
@@ -1716,7 +1718,7 @@ async function notify(body){
 }
 
 async function finishDrive(){
-  const d=live.drive; if(!d) return; live.drive=null; $("liveSendBtn").classList.add("hidden");
+  const d=live.drive; if(!d) return; live.drive=null; $("liveSendBtn").classList.add("hidden"); $("liveCopyBtn").classList.add("hidden");
   if(!d.sim) IDB.del("inprogress").catch(()=>{});
   setChip(d.sim?"Test finished":"Engine off","wait");
   for(let i=0;i<50&&d.csvBusy;i++) await new Promise(r=>setTimeout(r,100));
@@ -2279,6 +2281,14 @@ async function sendToClaude(h, btn){
   const text="A drive from my Navara Fuel Coach app: "+when+(h.note?" ("+h.note+")":"")+", "+U.dist(h.km)+" "+U.distUnit+" at "+U.econ(h.l100)+" "+U.econUnit+".\n"+
     "Look at all of it: what went well, what didn't, why I used the fuel I did, how the engine behaved when accelerating, cruising, slowing down and idling, and whether there's any sign of a problem with the truck.\n\n"+JSON.stringify(summary);
   const file = csv ? new File([csv], "Navara drive "+stamp(start.getTime())+".csv", {type:"text/csv"}) : null;
+  if(btn.dataset.mode==="copy"){
+    // Copy route: paste straight into the Claude chat, no Share menu needed
+    let ok=false; try{ await navigator.clipboard.writeText(text); ok=true; }catch(e){}
+    if(file) saveToPhone(file);
+    $("histNote").textContent = ok ? "Copied. In your Claude chat, press and hold the message box, tap Paste, then tap send. The full log was also saved to your Downloads, so you can attach it with the + button if you like."
+      : "Couldn't copy on this phone. The full log was saved to your Downloads: attach it in your Claude chat with the + button.";
+    btn.disabled=false; btn.textContent=old; return;
+  }
   let done=false, fileSent=false;
   try{
     if(navigator.share){
@@ -2378,6 +2388,8 @@ async function sendLiveToClaude(btn){
     const text="My Navara drive so far (still driving, set off at "+when+"): "+U.dist(R.km)+" "+U.distUnit+(isFinite(R.l100)?" at "+U.econ(R.l100)+" "+U.econUnit:"")+".\n"+
       "How's the truck doing so far? Look at everything: accelerating, cruising, slowing down, idling, temperatures and turbo, and tell me if anything looks wrong.\n\n"+JSON.stringify(summary);
     const file=new File([seriesCsv(s,1e9)], "Navara drive so far "+stamp(Date.now())+".csv", {type:"text/csv"});
+    if(btn.dataset.mode==="copy"){ let c=false; try{ await navigator.clipboard.writeText(text); c=true; }catch(e){} saveToPhone(file);
+      setLiveMsg(c?"Copied. In your Claude chat, press and hold the message box, tap Paste, then send. Still recording.":"Couldn't copy. The log was saved to your Downloads. Still recording."); btn.disabled=false; btn.textContent=old; return; }
     const ok=await shareOut("Navara drive so far", text, file);
     setLiveMsg(ok ? "Sent. Still recording: just keep driving." : "Couldn't share from this phone. Still recording.");
   }catch(e){ setLiveMsg("Not enough readings yet to send. Still recording."); }
@@ -2518,7 +2530,7 @@ $("scanSend").addEventListener("click",async()=>{
 showScan();
 
 /* ---------- keep the app up to date by itself ---------- */
-const APP_VERSION="2026-12-23c";
+const APP_VERSION="2026-12-23d";
 async function checkForUpdate(){
   if(location.protocol!=="https:" || live.drive) return;   // never reload in the middle of a drive
   try{ const r=await fetch("index.html?v="+Date.now(),{cache:"no-store"}); if(!r.ok) return;
@@ -2536,6 +2548,7 @@ function setView(v){
 }
 document.querySelectorAll(".tabs button").forEach(b=>b.addEventListener("click",()=>setView(b.dataset.tab)));
 $("liveSendBtn").addEventListener("click",e=>sendLiveToClaude(e.currentTarget));
+$("liveCopyBtn").dataset.mode="copy"; $("liveCopyBtn").addEventListener("click",e=>sendLiveToClaude(e.currentTarget));
 $("btReportBtn").addEventListener("click",async()=>{
   const text="My Navara app (web page in Chrome on Android) can't connect to my OBD2 reader over Bluetooth. Here's its connection log. What's going wrong, and can you fix it?\n\n"+
     "Phone: "+navigator.userAgent+"\nBluetooth available: "+!!navigator.bluetooth+"\nStatus shown: "+$("liveMsg").textContent+"\n\n"+(phone.log.join("\n")||"(nothing logged yet)");
