@@ -196,7 +196,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
   <header class="top">
     <div class="lead">
       <h1>Navara Fuel Coach</h1>
-      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 23 Dec, 12:30 pm</p>
+      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 23 Dec, 12:50 pm</p>
       <p class="muted">Load a drive recorded with your OBD2 reader. You get charts of what the engine was doing, and plain-English reasons for where the fuel went.</p>
     </div>
     <div class="controls">
@@ -704,11 +704,13 @@ function sanitiseSeries(s){
   if(s.found.throttle){ const m=range(s.throttle); if(m.c<30 || m.hi-m.lo<1){ s.throttle=s.t.map(()=>NaN); s.found.throttle=false; q.push("throttle"); } }
   // Air-fuel sensor: a diesel's real reading sits above 1; if most values are outside 0.6–3 it isn't usable
   // Some readers log the reciprocal (equivalence ratio, 1 / lambda). A diesel's values then sit at 1 to 30 once flipped, while the raw values sit far below 1.
+  // Your Navara reports this as an equivalence ratio (1 / lambda): a lean diesel reads about 0.03 to 1 raw, i.e. lambda 1 to 30,
+  // and 0.01 (lambda 100) when the throttle is off and no fuel is injected. Drives saved earlier already hold lambda.
   if(s.found.lambda){
-    let c=0, ok=0, inv=0;
-    for(const v of s.lambda){ if(isFinite(v)){ c++; if(v>=0.6 && v<=3) ok++; if(v>0 && 1/v>=1 && 1/v<=30) inv++; } }
-    if(c>=30 && ok<0.8*c && inv>=0.8*c){ s.lambda=s.lambda.map(v=>(isFinite(v)&&v>0)?1/v:NaN); s.lambdaFlipped=true; q.push("lambda-flipped"); }
-    else { c=0; ok=0; for(const v of s.lambda){ if(isFinite(v)){ c++; if(v>=0.6 && v<=3) ok++; } } if(c<30 || ok<0.8*c){ s.lambda=s.t.map(()=>NaN); s.found.lambda=false; q.push("lambda"); } }
+    let c=0, raw=0, lam=0;
+    for(const v of s.lambda){ if(isFinite(v) && v>0){ c++; if(v<=1.05) raw++; if(v>=0.95 && v<=120) lam++; } }
+    if(c>=30 && raw>=0.8*c){ s.lambda=s.lambda.map(v=>(isFinite(v)&&v>0)?Math.min(120,1/v):NaN); s.lambdaFlipped=true; q.push("lambda-flipped"); }
+    else if(!(c>=30 && lam>=0.8*c)){ s.lambda=s.t.map(()=>NaN); s.found.lambda=false; q.push("lambda"); }
   }
   // GPS: distance in metres between two fixes
   const hav=(a,b,c,d)=>{ const R=6371000, p1=a*Math.PI/180, p2=c*Math.PI/180, dp=p2-p1, dl=(d-b)*Math.PI/180; const h=Math.sin(dp/2)**2+Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)**2; return 2*R*Math.asin(Math.sqrt(h)); };
@@ -801,7 +803,8 @@ function estFuelLph(maf, load, lambda, diesel){
   if(!isFinite(maf)) return NaN;
   let v;
   if(diesel){
-    if(isFinite(lambda) && lambda>=0.95 && lambda<1.95) v=maf/(lambda*14.5)/832*3600;
+    // Fuel = air / (lambda x 14.5). Above lambda 30 the engine is coasting with no fuel injected.
+    if(isFinite(lambda) && lambda>=0.95) v = lambda>30 ? 0 : maf/(lambda*14.5)/832*3600;
     else { const ld=isFinite(load)?load:35; v=maf*(0.05+0.95*clamp(ld,0,100)/100)/14.5/832*3600; }
   } else {
     const lam=(isFinite(lambda)&&lambda>0.6&&lambda<1.6)?lambda:1;
@@ -1580,7 +1583,9 @@ function sane(v){ return (isFinite(v) && v>=0 && v<=MAX_LPH) ? v : NaN; }
 function estLph(r){
   if(isFinite(r.fuel)){ const v=sane(r.fuel); if(isFinite(v)) return v; }   // garbled fuel-rate reading: fall back to air flow
   if(isFinite(r.maf) && r.maf>MAX_MAF) return NaN;
-  return sane(estFuelLph(r.maf, r.load, r.lambda, $("engine").value==="diesel"));
+  const diesel=$("engine").value==="diesel";
+  const lam = (diesel && r.lambda>0.008 && r.lambda<1.05) ? 1/r.lambda : r.lambda;   // the truck sends 1/lambda
+  return sane(estFuelLph(r.maf, r.load, lam, diesel));
 }
 function resetLiveChart(){
   if(typeof Chart==="undefined") return;
@@ -2530,7 +2535,7 @@ $("scanSend").addEventListener("click",async()=>{
 showScan();
 
 /* ---------- keep the app up to date by itself ---------- */
-const APP_VERSION="2026-12-23d";
+const APP_VERSION="2026-12-23e";
 async function checkForUpdate(){
   if(location.protocol!=="https:" || live.drive) return;   // never reload in the middle of a drive
   try{ const r=await fetch("index.html?v="+Date.now(),{cache:"no-store"}); if(!r.ok) return;
