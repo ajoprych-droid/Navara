@@ -141,7 +141,9 @@ canvas{max-width:100%}
 .wrap{padding-bottom:110px !important}
 body[data-view="main"] .wrap > :not(.top):not(.tabs):not(#live){display:none !important}
 body[data-view="trips"] .wrap > :is(.top,#live,#archive,#faults){display:none !important}
-body[data-view="faults"] .wrap > :not(.tabs):not(#faults){display:none !important}
+body[data-view="faults"] .wrap > :not(.tabs):not(#faults):not(#appLogPanel){display:none !important}
+.wrap > #appLogPanel{display:none}
+body[data-view="faults"] .wrap > #appLogPanel{display:grid}
 body:not([data-view="faults"]) #faults{display:none}
 .fault{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;border-bottom:1px solid var(--line);padding:10px 0}
 .fault .code{font-family:var(--display);font-size:1.7rem;font-weight:700}
@@ -196,31 +198,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
   <header class="top">
     <div class="lead">
       <h1>Navara Fuel Coach</h1>
-      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 24 Dec, 10:20 am</p>
-      <p class="muted">Load a drive recorded with your OBD2 reader. You get charts of what the engine was doing, and plain-English reasons for where the fuel went.</p>
-    </div>
-    <div class="controls">
-      <label class="field" for="engine">Engine
-        <select id="engine">
-          <option value="diesel" selected>Diesel (2.3 / 2.5 dCi)</option>
-          <option value="petrol">Petrol</option>
-        </select>
-      </label>
-      <label class="field" for="gearbox">Gearbox
-        <select id="gearbox">
-          <option value="manual" selected>Manual (6-speed)</option>
-          <option value="auto">Automatic</option>
-        </select>
-      </label>
-      <label class="field" for="units">Units
-        <select id="units">
-          <option value="uk" selected>UK (mpg, mph, miles)</option>
-          <option value="metric">Metric (L/100 km, km/h)</option>
-        </select>
-      </label>
-      <label class="field" for="expected">Should get (<span class="u-econ">mpg</span>)
-        <input id="expected" type="number" min="3" max="80" step="0.1" value="33.2">
-      </label>
+      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 24 Dec, 11:00 am</p>
     </div>
   </header>
 
@@ -241,12 +219,10 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
         <span class="chip" id="liveChip">Not connected</span>
         <button class="primary hidden" id="liveStart" type="button">Connect to my Navara</button>
         <button class="primary hidden" id="phoneBtn" type="button">Connect with Bluetooth</button>
-        <details id="autoTip" class="hidden small"><summary><b>Make it connect by itself with no tap</b></summary><p class="small" style="margin-top:6px">Chrome only remembers Bluetooth readers if one setting is on. Step 1: in Chrome, type <b>chrome://flags</b> in the address bar. Step 2: search <b>new permissions backend for Web Bluetooth</b> and set it to Enabled. Step 3: search <b>Experimental Web Platform features</b> and set it to Enabled. Step 4: tap Relaunch. Step 5: open this app and connect once. After that it connects by itself every time you open it.</p></details>
         <button class="hidden" id="otherReaderBtn" type="button">Different reader</button>
         <button class="primary hidden" id="liveSendBtn" type="button">Send drive so far to Claude</button>
         <button class="hidden" id="liveCopyBtn" type="button">Copy drive so far for Claude</button>
         <button class="hidden" id="btReportBtn" type="button">Copy Bluetooth report for Claude</button>
-        <a class="btn primary hidden" id="chromeLink" href="intent://claude.ai/artifact/7FNFmuKW53Vk6cvPjAE5yL#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=https%3A%2F%2Fclaude.ai%2Fartifact%2F7FNFmuKW53Vk6cvPjAE5yL;end" target="_blank" rel="noopener">Open in Chrome for Bluetooth</a>
         <button class="primary hidden" id="installBtn" type="button">Install as Windows app</button>
         <button class="hidden" id="liveStop" type="button">Stop</button>
         <button class="hidden" id="changeReader" type="button">Change reader</button>
@@ -280,7 +256,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
       <div class="tile"><span class="k">Air going in</span><span class="v"><span id="gIntake">–</span><small>°C</small></span></div>
       <div class="tile hero"><span class="k">This drive</span><div class="row" style="gap:18px;align-items:flex-end"><span><span class="s">App</span><br><span class="v"><span id="gAvg">–</span><small class="u-econ">mpg</small></span></span><span id="dashSide" class="hidden"><span class="s">Your dash</span><br><span class="v"><span id="gDash">–</span><small class="u-econ">mpg</small></span></span></div>
         <div class="row" style="gap:6px;margin-top:6px"><input id="dashLive" type="number" inputmode="decimal" min="3" max="90" step="0.1" placeholder="Your dash" aria-label="Fuel economy your dash shows" style="width:7.5em"><button id="dashLiveBtn" type="button">Save next to app</button></div>
-        <span class="s" id="dashLiveNote">Reset your dash trip at the start, then type what it shows. It sits next to the app's figure; the app's figure isn't changed.</span></div>
+        <span class="s" id="dashLiveNote">Type your dash mpg to see it next to the app's.</span></div>
     </div>
     <div id="moreBox" class="hidden" style="display:grid;gap:8px">
       <div class="gauges hidden" id="moreGauges"></div>
@@ -289,7 +265,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
     </div>
     <p class="small" id="healthLine"><span class="muted">Engine health (check engine light and fault codes) shows here once the reader connects.</span></p>
     <div class="chartbox"><canvas id="cLive" aria-label="Live speed and fuel flow"></canvas></div>
-    <p class="legendnote">Recording starts when the engine starts. About 45 seconds after you switch the engine off, the drive is saved, analysed and explained below, and you get a notification.</p>
+    <p class="legendnote">Records by itself when the engine starts, and saves the drive to the Archive about 45 seconds after you switch off.</p>
   </section>
 
   <section class="panel drop" id="drop">
@@ -414,6 +390,13 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
     <p class="small" id="scanNote"></p>
   </section>
 
+  <section class="panel" id="appLogPanel" style="gap:8px">
+    <h2>App problems</h2>
+    <p class="muted small" id="appLogNote">Anything that goes wrong in the app is noted here, along with what the Bluetooth was doing.</p>
+    <div class="row"><button class="primary" id="appLogCopy" type="button">Copy app log for Claude</button></div>
+    <pre id="appLogView" class="small" style="white-space:pre-wrap;margin:0;font-family:var(--mono);font-size:12px;line-height:1.4;max-height:40vh;overflow:auto"></pre>
+  </section>
+
   <section class="panel" id="archive" style="display:grid;gap:12px">
     <h2>Archive of your drives</h2>
     <p class="muted small" id="histNote">Saved trips let you see whether your fuel use is getting better or worse.</p>
@@ -422,41 +405,34 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
     <div class="tripcards" id="tripCards"></div>
   </section>
 
-  <section class="panel">
-    <h2>How to get a log file from your reader</h2>
-    <p class="muted small">Your OBD2 reader plugs in under the dash, by the driver's knees. A phone app records the data while you drive and saves it as a CSV file.</p>
-    <div class="howto">
-      <div>
-        <h3>Car Scanner (iPhone or Android)</h3>
-        <ol>
-          <li>Connect the app to your reader and start the engine.</li>
-          <li>Open <b>Dashboard</b> or <b>Sensors</b> and tap <b>Start recording</b>.</li>
-          <li>Drive normally, then stop recording.</li>
-          <li>Go to <b>Recordings</b>, open the trip and choose <b>Export → CSV</b>.</li>
-          <li>Send the file to your computer and load it here.</li>
-        </ol>
-      </div>
-      <div>
-        <h3>Torque Pro (Android)</h3>
-        <ol>
-          <li>In <b>Settings → Data Logging</b>, tick Speed, Engine RPM, Coolant temp, Engine load, Throttle and Fuel flow (or MAF).</li>
-          <li>Turn on <b>Log when Torque starts</b>.</li>
-          <li>Drive, then find the CSV in the <b>torqueLogs</b> folder on the phone.</li>
-          <li>Load that file here.</li>
-        </ol>
-      </div>
-      <div>
-        <h3>Which readings matter most</h3>
-        <ol>
-          <li><b>Speed</b> and <b>Engine RPM</b> are needed.</li>
-          <li><b>Fuel rate</b> gives the most accurate fuel numbers. If your Navara does not report it, <b>MAF</b> plus <b>Engine load</b> lets the app estimate it.</li>
-          <li><b>Coolant temperature</b>, <b>Throttle</b> and <b>Engine load</b> make the findings smarter.</li>
-          <li>Record at 1 reading per second or faster.</li>
-        </ol>
-      </div>
+  <section class="panel" id="settingsPanel">
+    <h2>Truck settings</h2>
+    <div class="controls">
+      <label class="field" for="engine">Engine
+        <select id="engine">
+          <option value="diesel" selected>Diesel (2.3 / 2.5 dCi)</option>
+          <option value="petrol">Petrol</option>
+        </select>
+      </label>
+      <label class="field" for="gearbox">Gearbox
+        <select id="gearbox">
+          <option value="manual" selected>Manual (6-speed)</option>
+          <option value="auto">Automatic</option>
+        </select>
+      </label>
+      <label class="field" for="units">Units
+        <select id="units">
+          <option value="uk" selected>UK (mpg, mph, miles)</option>
+          <option value="metric">Metric (L/100 km, km/h)</option>
+        </select>
+      </label>
+      <label class="field" for="expected">Should get (<span class="u-econ">mpg</span>)
+        <input id="expected" type="number" min="3" max="80" step="0.1" value="33.2">
+      </label>
     </div>
-    <p class="fields" id="fieldsFound" style="margin-top:12px"></p>
   </section>
+
+  <p class="fields" id="fieldsFound" style="margin-top:4px" hidden></p>
 
 </main>
 
@@ -465,6 +441,10 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
 (function(){
 "use strict";
 
+/* ---------- app problem log ---------- */
+const appErr=(m)=>{ try{ const L=JSON.parse(localStorage.getItem("nfc-errlog")||"[]"); L.push(new Date().toLocaleString("en-GB")+"  "+String(m).slice(0,400)); localStorage.setItem("nfc-errlog",JSON.stringify(L.slice(-100))); const v=document.getElementById("appLogView"); if(v) v.textContent=L.slice(-100).reverse().join("\n"); }catch(e){} };
+window.addEventListener("error",e=>appErr("Error: "+(e.message||e)+(e.lineno?" (line "+e.lineno+")":"")));
+window.addEventListener("unhandledrejection",e=>appErr("Error: "+((e.reason&&(e.reason.message||e.reason))||"unknown")));
 /* ---------- helpers ---------- */
 const $ = id => document.getElementById(id);
 const fmt = (n, d=1) => (n==null || !isFinite(n)) ? "–" : n.toLocaleString(undefined,{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -1907,7 +1887,7 @@ function drawIcon(){
 /* ---------- Live connection straight from a phone (Chrome on Android) using Web Bluetooth ---------- */
 /* Same steps as the laptop's reader program: read-only OBD2 requests, nothing is ever changed in the truck. */
 const phone={gen:0, run:false, dev:null, w:null, n:null, rx:"", kick:null, wake:null, isCan:false, gone:false, log:[], fails:0};
-function plog(m){ phone.log.push(new Date().toLocaleTimeString("en-GB")+"  "+m); if(phone.log.length>300) phone.log.shift(); const b=document.getElementById("btLog"); if(b) b.textContent=phone.log.slice(-14).join("\n"); }
+function plog(m){ if(/failed|stuck|Lost|couldn't|No reply|No usable|didn't answer/i.test(m)) appErr("Bluetooth: "+m); phone.log.push(new Date().toLocaleTimeString("en-GB")+"  "+m); if(phone.log.length>300) phone.log.shift(); const b=document.getElementById("btLog"); if(b) b.textContent=phone.log.slice(-14).join("\n"); }
 const P_SVCS=[0xfff0,0xffe0,0x18f0,0xffe5,0xff12,0xbeef,"e7810a71-73ae-499d-8c15-faa9aef0c3f2","6e400001-b5a3-f393-e0a9-e50e24dcca9e","49535343-fe7d-4ae5-8fa9-9fafd205e455","0000ffe0-0000-1000-8000-00805f9b34fb"];
 const P_PREF=["e781","fff0","ffe0","18f0","ff12"];   // Vgate (IOS-Vlink) channel first
 const P_NAMES={"0D":"speed","0C":"rpm","04":"load","11":"throttle","10":"maf","5E":"fuel","05":"coolant","0F":"intake","0B":"map","23":"rail","24":"lambda","33":"baro"};
@@ -2118,7 +2098,7 @@ function phoneStart(dev){
   phone.dev=dev; phone.run=true; live.readerName=dev.name||"your reader";
   dev.addEventListener("gattserverdisconnected",()=>{ phone.gone=true; const k=phone.kick; if(k){ phone.kick=null; k(); } });
   try{ localStorage.setItem("nfc-phone-dev", dev.id); if(dev.name) localStorage.setItem("nfc-phone-name", dev.name); }catch(e){}
-  $("phoneBtn").classList.add("hidden"); $("otherReaderBtn").classList.add("hidden"); $("liveStop").classList.remove("hidden"); $("btLogBox").classList.remove("hidden"); $("btReportBtn").classList.remove("hidden");
+  $("phoneBtn").classList.add("hidden"); $("otherReaderBtn").classList.add("hidden"); $("liveStop").classList.remove("hidden"); $("btLogBox").classList.remove("hidden"); $("btReportBtn").classList.remove("hidden"); $("simBtn").classList.add("hidden");
   keepAwake();
   // the phone's GPS gives the route and the height for the hills chart
   try{ if(navigator.geolocation && phone.geoId==null) phone.geoId=navigator.geolocation.watchPosition(p=>{ const c=p.coords; phone.geo={lat:+c.latitude.toFixed(6), lon:+c.longitude.toFixed(6), alt:(c.altitude!=null&&isFinite(c.altitude))?+c.altitude.toFixed(1):null, at:Date.now()}; },()=>{},{enableHighAccuracy:true,maximumAge:5000}); }catch(e){}
@@ -2129,6 +2109,7 @@ function phoneStop(){
   try{ if(phone.geoId!=null){ navigator.geolocation.clearWatch(phone.geoId); phone.geoId=null; } }catch(e){} const k=phone.kick; if(k){ phone.kick=null; k(); }
   try{ phone.dev && phone.dev.gatt.disconnect(); }catch(e){}
   if(phone.wake){ phone.wake.release().catch(()=>{}); phone.wake=null; }
+  $("simBtn").classList.remove("hidden");
 }
 // Only ever look for your own reader once it's known (saved by name); the first time, only OBD-looking readers are listed.
 function readerName(){ try{ return localStorage.getItem("nfc-phone-name")||""; }catch(e){ return ""; } }
@@ -2149,6 +2130,7 @@ $("phoneBtn").addEventListener("click",async()=>{
     phoneStart(dev);
   }catch(e){
     const n=e&&e.name;
+    if(n==="NotFoundError") $("otherReaderBtn").classList.remove("hidden");
     if(n==="NotFoundError") setLiveMsg(readerName() ? readerName()+" wasn't found. Check the reader is plugged in and the key is on, then try again. Using a different reader? Press Different reader." : "No reader was chosen. Make sure the reader is plugged in and the key is on, then press Connect with Bluetooth and pick IOS-Vlink.");
     else if(n==="SecurityError"||n==="NotAllowedError"){ setLiveMsg("Bluetooth was blocked ("+String(e.message||n)+"). In your phone's Settings, check Chrome is allowed Bluetooth and Nearby devices, and that Bluetooth and Location are switched on, then try again."); }
     else setLiveMsg("Bluetooth didn't work: "+String(e&&e.message||e));
@@ -2161,7 +2143,7 @@ async function initPhone(){
       : "This browser can't use Bluetooth. On an Android phone, open this page in Chrome to connect to the reader. Your saved trips and charts still work here.");
     return;
   }
-  $("phoneBtn").classList.remove("hidden"); $("otherReaderBtn").classList.remove("hidden"); phoneBtnLabel();
+  $("phoneBtn").classList.remove("hidden"); if(!readerName()) $("otherReaderBtn").classList.remove("hidden"); phoneBtnLabel();
   setLiveMsg(readerName() ? "Press Connect to "+readerName()+". Keep this page open with the screen on while you drive. It records, saves and explains each drive by itself."
     : "Press Connect with Bluetooth and pick your reader (IOS-Vlink). Keep this page open with the screen on while you drive. It records, saves and explains each drive by itself.");
   // Reconnect by itself to a reader chosen before, where the browser allows it
@@ -2178,7 +2160,6 @@ async function initPhone(){
   // Chrome only lets a page open Bluetooth after a touch, so the first touch anywhere connects.
   phone.needTap=true;
   setLiveMsg("Tap anywhere on the screen to connect to "+(readerName()||"your reader")+".");
-  $("autoTip").classList.remove("hidden");
   const onTap=ev=>{
     if(!phone.needTap){ document.removeEventListener("pointerup",onTap,true); return; }
     if(ev.target.closest("button,a,input,select,textarea,summary,label,nav")) return;
@@ -2553,7 +2534,7 @@ $("scanSend").addEventListener("click",async()=>{
 showScan();
 
 /* ---------- keep the app up to date by itself ---------- */
-const APP_VERSION="2026-12-24b";
+const APP_VERSION="2026-12-24c";
 async function checkForUpdate(){
   if(location.protocol!=="https:" || live.drive) return;   // never reload in the middle of a drive
   try{ const r=await fetch("index.html?v="+Date.now(),{cache:"no-store"}); if(!r.ok) return;
@@ -2572,9 +2553,12 @@ function setView(v){
 document.querySelectorAll(".tabs button").forEach(b=>b.addEventListener("click",()=>setView(b.dataset.tab)));
 $("liveSendBtn").addEventListener("click",e=>sendLiveToClaude(e.currentTarget));
 $("liveCopyBtn").dataset.mode="copy"; $("liveCopyBtn").addEventListener("click",e=>sendLiveToClaude(e.currentTarget));
+function appLogText(){ let L=[]; try{ L=JSON.parse(localStorage.getItem("nfc-errlog")||"[]"); }catch(e){}
+  return "My Navara app log. What's going wrong, and can you fix it?\n\nApp version: "+APP_VERSION+"\nPhone: "+navigator.userAgent+"\nStatus shown: "+$("liveMsg").textContent+"\n\nProblems noted:\n"+(L.join("\n")||"(none)")+"\n\nBluetooth, this session:\n"+(phone.log.join("\n")||"(nothing yet)"); }
+$("appLogCopy").addEventListener("click",async()=>{ const ok=await copyOut(appLogText()); if(ok) pasteTip(); else $("appLogNote").textContent="Couldn't copy on this phone."; });
+try{ const L=JSON.parse(localStorage.getItem("nfc-errlog")||"[]"); $("appLogView").textContent=L.slice().reverse().join("\n")||"No problems noted."; }catch(e){}
 $("btReportBtn").addEventListener("click",async()=>{
-  const text="My Navara app (web page in Chrome on Android) can't connect to my OBD2 reader over Bluetooth. Here's its connection log. What's going wrong, and can you fix it?\n\n"+
-    "Phone: "+navigator.userAgent+"\nBluetooth available: "+!!navigator.bluetooth+"\nStatus shown: "+$("liveMsg").textContent+"\n\n"+(phone.log.join("\n")||"(nothing logged yet)");
+  const text=appLogText();
   const ok=await copyOut(text);
   if(ok) pasteTip(); else setLiveMsg("Couldn't copy the report on this phone. Take a screenshot of the Bluetooth box instead.");
 });
