@@ -196,7 +196,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
   <header class="top">
     <div class="lead">
       <h1>Navara Fuel Coach</h1>
-      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 23 Dec, 2:35 pm</p>
+      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 24 Dec, 9:40 am</p>
       <p class="muted">Load a drive recorded with your OBD2 reader. You get charts of what the engine was doing, and plain-English reasons for where the fuel went.</p>
     </div>
     <div class="controls">
@@ -245,7 +245,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
         <button class="hidden" id="otherReaderBtn" type="button">Different reader</button>
         <button class="primary hidden" id="liveSendBtn" type="button">Send drive so far to Claude</button>
         <button class="hidden" id="liveCopyBtn" type="button">Copy drive so far for Claude</button>
-        <button class="hidden" id="btReportBtn" type="button">Send Bluetooth report to Claude</button>
+        <button class="hidden" id="btReportBtn" type="button">Copy Bluetooth report for Claude</button>
         <a class="btn primary hidden" id="chromeLink" href="intent://claude.ai/artifact/7FNFmuKW53Vk6cvPjAE5yL#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=https%3A%2F%2Fclaude.ai%2Fartifact%2F7FNFmuKW53Vk6cvPjAE5yL;end" target="_blank" rel="noopener">Open in Chrome for Bluetooth</a>
         <button class="primary hidden" id="installBtn" type="button">Install as Windows app</button>
         <button class="hidden" id="liveStop" type="button">Stop</button>
@@ -267,7 +267,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
       <div id="pickList" class="row"></div>
       <div class="row"><button id="rescanBtn" type="button">Search again</button><span class="muted small" id="pickNote"></span></div>
     </div>
-    <details id="btLogBox" class="hidden" open><summary class="small"><b>What the Bluetooth is doing</b> (take a screenshot of this and send it to Claude if it won't connect)</summary><pre id="btLog" class="small" style="white-space:pre-wrap;margin:6px 0 0;font-family:var(--mono);font-size:12px;line-height:1.4"></pre></details>
+    <details id="btLogBox" class="hidden" open><summary class="small"><b>What the Bluetooth is doing</b> (if it won't connect, tap Copy Bluetooth report and paste it in Claude)</summary><pre id="btLog" class="small" style="white-space:pre-wrap;margin:6px 0 0;font-family:var(--mono);font-size:12px;line-height:1.4"></pre></details>
     <div class="gauges" id="mainGauges">
       <div class="tile"><span class="k">Speed</span><span class="v"><span id="gSpeed">–</span><small class="u-spd">mph</small></span></div>
       <div class="tile"><span class="k">Engine revs</span><span class="v"><span id="gRpm">–</span><small>rpm</small></span></div>
@@ -1964,7 +1964,7 @@ async function pOpen(){
         return false; }
       if(phone.n) try{ phone.n.removeEventListener("characteristicvaluechanged",pOnRx); }catch(e){}
       o.n.addEventListener("characteristicvaluechanged",pOnRx);
-      phone.n=o.n; phone.w=o.w; phone.r=null; plog("Using "+o.id); try{ localStorage.setItem("nfc-phone-svc", o.id); localStorage.removeItem("nfc-phone-read"); }catch(e){} return true;
+      phone.n=o.n; phone.w=o.w; phone.r=null; phone.svcId=o.id; plog("Using "+o.id); try{ localStorage.setItem("nfc-phone-svc", o.id); localStorage.removeItem("nfc-phone-read"); }catch(e){} return true;
     }
     plog("None of the channels would send answers. Switching to asking the reader for each answer instead");
     phone.readMode=true; phone.bad.clear();
@@ -1980,14 +1980,19 @@ async function pSend(cmd, ms=2000){
   if(phone.gone) throw new Error("Reader disconnected");
   phone.rx="";
   const data=new TextEncoder().encode(cmd+"\r");
-  if(phone.w.properties.writeWithoutResponse && phone.w.writeValueWithoutResponse) await phone.w.writeValueWithoutResponse(data);
-  else if(phone.w.writeValueWithResponse) await phone.w.writeValueWithResponse(data);
-  else await phone.w.writeValue(data);
+  const lim=(pr,ms2,what)=>Promise.race([pr,new Promise((_,rej)=>setTimeout(()=>rej(new Error(what+" got stuck")),ms2))]);
+  const wr = (phone.w.properties.writeWithoutResponse && phone.w.writeValueWithoutResponse) ? phone.w.writeValueWithoutResponse(data)
+    : phone.w.writeValueWithResponse ? phone.w.writeValueWithResponse(data) : phone.w.writeValue(data);
+  try{ await lim(wr,3000,"Sending "+cmd); }
+  catch(e){ plog(e.message+" on "+String(phone.readMode?phone.readSvc:phone.svcId||"?").slice(4,8)+"; starting fresh");
+    phone.stuck=(phone.stuck||0)+1; if(phone.stuck>=2 && !phone.readMode){ const u=phone.svcId||""; if(u){ (phone.bad=phone.bad||new Set()).add(u); try{ localStorage.removeItem("nfc-phone-svc"); }catch(x){} } phone.stuck=0; }
+    throw e; }
+  phone.stuck=0;
   if(phone.r){
     let last=phone.lastRead||"", t0=Date.now();   // ignore the previous answer still sitting there
     while(Date.now()-t0<ms && !phone.rx.includes(">")){
       await sleep(40); let v;
-      try{ v=new TextDecoder().decode(await phone.r.readValue()); }catch(e){ if(phone.gone) throw new Error("Reader disconnected"); continue; }
+      try{ v=new TextDecoder().decode(await lim(phone.r.readValue(),1500,"Reading")); }catch(e){ if(phone.gone) throw new Error("Reader disconnected"); continue; }
       if(v && v!==last){ phone.rx+=v; last=v; }
       else if(v && v===last && !phone.rx && Date.now()-t0>400 && v.includes(">")){ phone.rx=v; }   // same answer as last time: count it after a moment
     }
@@ -2054,9 +2059,9 @@ async function phoneLoop(){
       $("btLogBox").classList.remove("hidden");
       pEmit({type:"status",state:"no_reader",msg:"Trying to reach "+(phone.dev.name||"the reader")+"… try "+phone.fails+". It keeps trying by itself every few seconds. Check the key is on and the reader's light is on."+(phone.fails>=6?" Still nothing? Unplug the reader and plug it back in.":"")});
       await sleep(2500); continue; }
-    phone.fails=0; $("btLogBox").classList.add("hidden");
+    phone.fails=0;
     try{
-      let r=await pSend("ATZ",3000); plog("Reply to ATZ: "+JSON.stringify(r.slice(0,60)));
+      plog("Waking the reader (ATZ)"); let r=await pSend("ATZ",3000); plog("Reply to ATZ: "+JSON.stringify(r.slice(0,60)));
       if(phone.r && !r){ const r2=await pSend("ATI",2000); if(!r2){ plog("No reply in ask-and-read mode on "+phone.readSvc.slice(4,8)); phone.bad.add(phone.readSvc+"#r"); throw new Error("no reply"); } r=r2; } if(!/ELM|OBD|v\d/.test(r)){ r=await pSend("ATI",2000); plog("Reply to ATI: "+JSON.stringify(r.slice(0,60))); }
       const readerId=r.replace(/^\s*AT[ZI]\s*/,"").replace(/\s+/g," ").trim()||"OBD2 reader";
       for(const c of ["ATE0","ATL0","ATS0","ATH0","ATAT1","ATSP0"]) await pSend(c,1500);
@@ -2112,7 +2117,7 @@ function phoneStart(dev){
   phone.dev=dev; phone.run=true; live.readerName=dev.name||"your reader";
   dev.addEventListener("gattserverdisconnected",()=>{ phone.gone=true; const k=phone.kick; if(k){ phone.kick=null; k(); } });
   try{ localStorage.setItem("nfc-phone-dev", dev.id); if(dev.name) localStorage.setItem("nfc-phone-name", dev.name); }catch(e){}
-  $("phoneBtn").classList.add("hidden"); $("otherReaderBtn").classList.add("hidden"); $("liveStop").classList.remove("hidden");
+  $("phoneBtn").classList.add("hidden"); $("otherReaderBtn").classList.add("hidden"); $("liveStop").classList.remove("hidden"); $("btLogBox").classList.remove("hidden"); $("btReportBtn").classList.remove("hidden");
   keepAwake();
   // the phone's GPS gives the route and the height for the hills chart
   try{ if(navigator.geolocation && phone.geoId==null) phone.geoId=navigator.geolocation.watchPosition(p=>{ const c=p.coords; phone.geo={lat:+c.latitude.toFixed(6), lon:+c.longitude.toFixed(6), alt:(c.altitude!=null&&isFinite(c.altitude))?+c.altitude.toFixed(1):null, at:Date.now()}; },()=>{},{enableHighAccuracy:true,maximumAge:5000}); }catch(e){}
@@ -2372,11 +2377,17 @@ function renderNorms(R, s){
 }
 
 /* ---------- Send the drive so far to Claude, while it keeps recording ---------- */
+async function copyOut(text){
+  try{ await navigator.clipboard.writeText(text); return true; }catch(e){}
+  try{ const ta=document.createElement("textarea"); ta.value=text; ta.style.position="fixed"; ta.style.opacity="0"; document.body.append(ta); ta.focus(); ta.select(); const ok=document.execCommand("copy"); ta.remove(); return ok; }catch(e){ return false; }
+}
+function pasteTip(){ const t=document.createElement("div"); t.textContent="Copied. In your Claude chat, press and hold the message box, tap Paste, then send."; t.style.cssText="position:fixed;left:12px;right:12px;bottom:92px;z-index:99;background:#16a34a;color:#fff;padding:14px 16px;border-radius:12px;font-size:17px;font-weight:600;box-shadow:0 6px 20px rgba(0,0,0,.4)"; document.body.append(t); setTimeout(()=>t.remove(),9000); }
 async function shareOut(title, text, file){
   let done=false, fileSent=false;
+  const copied=await copyOut(text); if(copied) pasteTip();   // copy first: sharing into Claude sometimes arrives empty
   try{ if(navigator.share){ const data={title, text}; if(file && navigator.canShare && navigator.canShare({files:[file]})){ data.files=[file]; fileSent=true; } await navigator.share(data); done=true; } }
   catch(e){ if(e && e.name==="AbortError") done=true; }
-  if(!done){ try{ await navigator.clipboard.writeText(text); done=true; }catch(e){} }
+  if(copied) done=true;
   if(file && !fileSent && done) saveToPhone(file);
   return done;
 }
@@ -2541,7 +2552,7 @@ $("scanSend").addEventListener("click",async()=>{
 showScan();
 
 /* ---------- keep the app up to date by itself ---------- */
-const APP_VERSION="2026-12-23g";
+const APP_VERSION="2026-12-24a";
 async function checkForUpdate(){
   if(location.protocol!=="https:" || live.drive) return;   // never reload in the middle of a drive
   try{ const r=await fetch("index.html?v="+Date.now(),{cache:"no-store"}); if(!r.ok) return;
@@ -2563,8 +2574,8 @@ $("liveCopyBtn").dataset.mode="copy"; $("liveCopyBtn").addEventListener("click",
 $("btReportBtn").addEventListener("click",async()=>{
   const text="My Navara app (web page in Chrome on Android) can't connect to my OBD2 reader over Bluetooth. Here's its connection log. What's going wrong, and can you fix it?\n\n"+
     "Phone: "+navigator.userAgent+"\nBluetooth available: "+!!navigator.bluetooth+"\nStatus shown: "+$("liveMsg").textContent+"\n\n"+(phone.log.join("\n")||"(nothing logged yet)");
-  const ok=await shareOut("Navara Bluetooth report", text, null);
-  if(!ok) setLiveMsg("Couldn't share the report from this phone.");
+  const ok=await copyOut(text);
+  if(ok) pasteTip(); else setLiveMsg("Couldn't copy the report on this phone. Take a screenshot of the Bluetooth box instead.");
 });
 
 /* ---------- start ---------- */
