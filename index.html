@@ -198,7 +198,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
   <header class="top">
     <div class="lead">
       <h1>Navara Fuel Coach</h1>
-      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 24 Dec, 11:00 am</p>
+      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 26 Dec, 4:40 pm</p>
     </div>
   </header>
 
@@ -222,7 +222,6 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
         <button class="hidden" id="otherReaderBtn" type="button">Different reader</button>
         <button class="primary hidden" id="liveSendBtn" type="button">Send drive so far to Claude</button>
         <button class="hidden" id="liveCopyBtn" type="button">Copy drive so far for Claude</button>
-        <button class="hidden" id="btReportBtn" type="button">Copy Bluetooth report for Claude</button>
         <button class="primary hidden" id="installBtn" type="button">Install as Windows app</button>
         <button class="hidden" id="liveStop" type="button">Stop</button>
         <button class="hidden" id="changeReader" type="button">Change reader</button>
@@ -243,7 +242,6 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
       <div id="pickList" class="row"></div>
       <div class="row"><button id="rescanBtn" type="button">Search again</button><span class="muted small" id="pickNote"></span></div>
     </div>
-    <details id="btLogBox" class="hidden" open><summary class="small"><b>What the Bluetooth is doing</b> (if it won't connect, tap Copy Bluetooth report and paste it in Claude)</summary><pre id="btLog" class="small" style="white-space:pre-wrap;margin:6px 0 0;font-family:var(--mono);font-size:12px;line-height:1.4"></pre></details>
     <div class="gauges" id="mainGauges">
       <div class="tile"><span class="k">Speed</span><span class="v"><span id="gSpeed">–</span><small class="u-spd">mph</small></span></div>
       <div class="tile"><span class="k">Engine revs</span><span class="v"><span id="gRpm">–</span><small>rpm</small></span></div>
@@ -263,9 +261,10 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
       <details id="rawBox" class="hidden"><summary class="small"><b>Other readings your truck gives</b> (not decoded yet: send a drive to Claude to have them turned into gauges)</summary><div class="gauges" id="rawGauges" style="margin-top:8px"></div></details>
       <details><summary class="small"><b>Everything your Navara reports</b></summary><p class="small" id="reportList" style="margin-top:6px"></p></details>
     </div>
-    <p class="small" id="healthLine"><span class="muted">Engine health (check engine light and fault codes) shows here once the reader connects.</span></p>
     <div class="chartbox"><canvas id="cLive" aria-label="Live speed and fuel flow"></canvas></div>
     <p class="legendnote">Records by itself when the engine starts, and saves the drive to the Archive about 45 seconds after you switch off.</p>
+    <p class="small" id="healthLine"><span class="muted">Engine health (check engine light and fault codes) shows here once the reader connects.</span></p>
+    <details id="btLogBox" class="hidden" style="margin-top:10px"><summary class="small"><b>What the Bluetooth is doing</b></summary><button id="btReportBtn" type="button" style="margin-top:6px">Copy Bluetooth report for Claude</button><pre id="btLog" class="small" style="white-space:pre-wrap;margin:6px 0 0;font-family:var(--mono);font-size:12px;line-height:1.4"></pre></details>
   </section>
 
   <section class="panel drop" id="drop">
@@ -2534,7 +2533,7 @@ $("scanSend").addEventListener("click",async()=>{
 showScan();
 
 /* ---------- keep the app up to date by itself ---------- */
-const APP_VERSION="2026-12-24c";
+const APP_VERSION="2026-12-26a";
 async function checkForUpdate(){
   if(location.protocol!=="https:" || live.drive) return;   // never reload in the middle of a drive
   try{ const r=await fetch("index.html?v="+Date.now(),{cache:"no-store"}); if(!r.ok) return;
