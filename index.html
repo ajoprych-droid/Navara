@@ -78,6 +78,14 @@ input[type=number]{width:7.5em}
 .tile .v small{font-size:1rem;color:var(--muted);font-weight:500;margin-left:3px}
 .tile .s{font-size:.82rem;color:var(--muted)}
 .tile.hero{border-color:var(--accent);box-shadow:inset 4px 0 0 var(--accent)}
+.mpgtile{padding:10px 12px;gap:2px}
+.mpgrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.mpgrow .k{margin:0}
+.mpgrow .v{font-size:30px;line-height:1}
+.mpgin{display:flex;gap:6px;margin-left:auto}
+.mpgin input{width:4.6em;padding:6px 8px}
+.mpgin button{padding:6px 12px}
+#dashLiveNote:empty{display:none}
 .pill{display:inline-block;font-size:.75rem;font-weight:600;border-radius:999px;padding:1px 9px;border:1px solid currentColor}
 .pill.good{color:var(--good)}.pill.warn{color:var(--warn)}.pill.bad{color:var(--bad)}.pill.info{color:var(--blue)}
 .coach{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:20px}
@@ -198,7 +206,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
   <header class="top">
     <div class="lead">
       <h1>Navara Fuel Coach</h1>
-      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 26 Dec, 4:40 pm</p>
+      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 26 Dec, 4:50 pm</p>
     </div>
   </header>
 
@@ -252,9 +260,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
       <div class="tile"><span class="k">This drive</span><span class="v"><span id="gKm">–</span><small class="u-dist">miles</small></span></div>
       <div class="tile"><span class="k">Turbo boost</span><span class="v"><span id="gBoost">–</span><small>bar</small></span></div>
       <div class="tile"><span class="k">Air going in</span><span class="v"><span id="gIntake">–</span><small>°C</small></span></div>
-      <div class="tile hero"><span class="k">This drive</span><div class="row" style="gap:18px;align-items:flex-end"><span><span class="s">App</span><br><span class="v"><span id="gAvg">–</span><small class="u-econ">mpg</small></span></span><span id="dashSide" class="hidden"><span class="s">Your dash</span><br><span class="v"><span id="gDash">–</span><small class="u-econ">mpg</small></span></span></div>
-        <div class="row" style="gap:6px;margin-top:6px"><input id="dashLive" type="number" inputmode="decimal" min="3" max="90" step="0.1" placeholder="Your dash" aria-label="Fuel economy your dash shows" style="width:7.5em"><button id="dashLiveBtn" type="button">Save next to app</button></div>
-        <span class="s" id="dashLiveNote">Type your dash mpg to see it next to the app's.</span></div>
+      <div class="tile hero mpgtile"><div class="mpgrow"><span class="k">MPG</span><span class="v"><span id="gAvg">–</span><small class="u-econ">mpg</small></span><span id="dashSide" class="hidden s">Dash <b id="gDash">–</b> <span id="gDiff"></span></span><span class="mpgin"><input id="dashLive" type="number" inputmode="decimal" min="3" max="90" step="0.1" placeholder="Dash" aria-label="Fuel economy your dash shows"><button id="dashLiveBtn" type="button">Save</button></span></div><span class="s" id="dashLiveNote"></span></div>
     </div>
     <div id="moreBox" class="hidden" style="display:grid;gap:8px">
       <div class="gauges hidden" id="moreGauges"></div>
@@ -1288,26 +1294,26 @@ function saveDashEntry(appL100, dash, km, live_){
   log.push(entry); try{ localStorage.setItem("nfc-dash-log",JSON.stringify(log.slice(-200))); }catch(e){}
   return entry;
 }
-function dashLine(e){ const d=e.difference_mpg, pc=e.dash_vs_app_percent;
-  return "App: "+fmt(e.app_mpg)+" \u00b7 Your dash: "+fmt(e.dash_mpg)+" \u00b7 Difference: "+(d>=0?"+":"")+fmt(d)+" mpg ("+(pc>=0?"dash "+pc+"% higher":"dash "+(-pc)+"% lower")+"). Saved for Claude \u2014 the app's own figure is not changed."; }
+function dashLine(e){ return "Saved. The app keeps its own figure."; }
 $("calBtn").addEventListener("click",()=>{
   const R=state.result, shown=parseFloat($("dashL100").value), dash=U.toL100(shown);
   if(!R || !isFinite(R.l100)){ $("calNote").textContent="Open a drive first."; return; }
   if(state.isSample){ $("calNote").textContent="This is the made-up example drive. Use one of your own drives."; return; }
   if(!(dash>=2 && dash<=60)){ $("calNote").textContent=U.uk?"Type the mpg your dash showed.":"Type the L/100 km your dash showed."; return; }
-  $("calNote").textContent=dashLine(saveDashEntry(R.l100, dash, R.km, false));
+  const e=saveDashEntry(R.l100, dash, R.km, false); $("calNote").textContent="App "+fmt(e.app_mpg)+" · Dash "+fmt(e.dash_mpg)+" · Difference "+(e.difference_mpg>=0?"+":"")+fmt(e.difference_mpg)+" mpg. Saved.";
 });
 // Live "This drive" box: saves your dash mpg next to the app's, never changes the app.
 $("dashLiveBtn").addEventListener("click",()=>{
   const note=$("dashLiveNote"), shown=parseFloat($("dashLive").value), dash=U.toL100(shown);
-  if(!(dash>=2 && dash<=60)){ note.textContent=U.uk?"Type the mpg your dash shows.":"Type the L/100 km your dash shows."; return; }
+  if(!(dash>=2 && dash<=60)){ note.textContent="Type your dash mpg first."; return; }
   const d=live.drive, useLive=!!(d && !d.sim && d.km>=0.1 && d.L>0);
   const km = useLive ? d.km : (state.result&&!state.isSample ? state.result.km : 0);
   const appL100 = useLive ? d.L/d.km*100 : (state.result&&!state.isSample ? state.result.l100 : NaN);
-  if(!isFinite(appL100)){ note.textContent="Drive a little first, then type what your dash shows."; return; }
+  if(!isFinite(appL100)){ note.textContent="Drive a little first."; return; }
   const e=saveDashEntry(appL100, dash, km, useLive);
-  $("gDash").textContent=fmt(e.dash_mpg); $("dashSide").classList.remove("hidden");
-  note.textContent=dashLine(e);
+  $("gDash").textContent=fmt(e.dash_mpg); $("dashSide").classList.remove("hidden"); $("dashLive").value="";
+  $("gDiff").textContent="("+(e.difference_mpg>=0?"+":"")+fmt(e.difference_mpg)+")";
+  note.textContent=dashLine(e); setTimeout(()=>{ note.textContent=""; },4000);
 });
 function dashLog(){ try{ return JSON.parse(localStorage.getItem("nfc-dash-log")||"[]"); }catch(e){ return []; } }
 $("calReset").classList.add("hidden");
@@ -1545,7 +1551,12 @@ async function openTrip(h){
 const live={desktop:null, proc:null, buf:"", drive:null, lastEngineWall:0, folder:null, wantRunning:false, sim:null, lastChart:0, psPath:null};
 const F8=KEYS;
 const CSV_HEAD="Time (s),"+KEYS.map(k=>COLS[k]).join(",")+"\n";
-function setChip(text, cls){ const c=$("liveChip"); c.textContent=text; c.className="chip "+(cls||""); }
+function setChip(text, cls){ const c=$("liveChip");
+  // Green when it connected cleanly; amber if it had trouble getting there; red when it's lost.
+  let ph=null; try{ ph=phone; }catch(e){}
+  if(cls==="on" && ph && ph.run){ text=(text==="Recording drive"?"Connected · recording":"Connected"); if(ph.trouble>0) cls="wait"; }
+  c.textContent=text; c.className="chip "+(cls||"");
+  c.style.color = cls==="on" ? "var(--good)" : cls==="wait" ? "var(--warn)" : cls==="off" ? "var(--bad)" : ""; }
 function setLiveMsg(t){ $("liveMsg").textContent=t; }
 function gauge(id,v,d){ $(id).textContent=(v==null||!isFinite(v))?"–":fmt(v,d); }
 function stamp(ms){ const d=new Date(ms), p=n=>String(n).padStart(2,"0"); return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+" "+p(d.getHours())+"."+p(d.getMinutes()); }
@@ -1886,7 +1897,7 @@ function drawIcon(){
 /* ---------- Live connection straight from a phone (Chrome on Android) using Web Bluetooth ---------- */
 /* Same steps as the laptop's reader program: read-only OBD2 requests, nothing is ever changed in the truck. */
 const phone={gen:0, run:false, dev:null, w:null, n:null, rx:"", kick:null, wake:null, isCan:false, gone:false, log:[], fails:0};
-function plog(m){ if(/failed|stuck|Lost|couldn't|No reply|No usable|didn't answer/i.test(m)) appErr("Bluetooth: "+m); phone.log.push(new Date().toLocaleTimeString("en-GB")+"  "+m); if(phone.log.length>300) phone.log.shift(); const b=document.getElementById("btLog"); if(b) b.textContent=phone.log.slice(-14).join("\n"); }
+function plog(m){ if(/failed|stuck|Lost|couldn't|No reply|No usable|didn't answer/i.test(m)){ appErr("Bluetooth: "+m); phone.trouble=(phone.trouble||0)+1; } phone.log.push(new Date().toLocaleTimeString("en-GB")+"  "+m); if(phone.log.length>300) phone.log.shift(); const b=document.getElementById("btLog"); if(b) b.textContent=phone.log.slice(-14).join("\n"); }
 const P_SVCS=[0xfff0,0xffe0,0x18f0,0xffe5,0xff12,0xbeef,"e7810a71-73ae-499d-8c15-faa9aef0c3f2","6e400001-b5a3-f393-e0a9-e50e24dcca9e","49535343-fe7d-4ae5-8fa9-9fafd205e455","0000ffe0-0000-1000-8000-00805f9b34fb"];
 const P_PREF=["e781","fff0","ffe0","18f0","ff12"];   // Vgate (IOS-Vlink) channel first
 const P_NAMES={"0D":"speed","0C":"rpm","04":"load","11":"throttle","10":"maf","5E":"fuel","05":"coolant","0F":"intake","0B":"map","23":"rail","24":"lambda","33":"baro"};
@@ -2093,6 +2104,7 @@ async function keepAwake(){
 }
 document.addEventListener("visibilitychange",keepAwake);
 function phoneStart(dev){
+  phone.trouble=0;
   if(phone.run) return;
   phone.dev=dev; phone.run=true; live.readerName=dev.name||"your reader";
   dev.addEventListener("gattserverdisconnected",()=>{ phone.gone=true; const k=phone.kick; if(k){ phone.kick=null; k(); } });
@@ -2533,7 +2545,7 @@ $("scanSend").addEventListener("click",async()=>{
 showScan();
 
 /* ---------- keep the app up to date by itself ---------- */
-const APP_VERSION="2026-12-26a";
+const APP_VERSION="2026-12-26b";
 async function checkForUpdate(){
   if(location.protocol!=="https:" || live.drive) return;   // never reload in the middle of a drive
   try{ const r=await fetch("index.html?v="+Date.now(),{cache:"no-store"}); if(!r.ok) return;
