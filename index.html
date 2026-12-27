@@ -206,7 +206,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
   <header class="top">
     <div class="lead">
       <h1>Navara Fuel Coach</h1>
-      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 26 Dec, 4:50 pm</p>
+      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 27 Dec, 1:00 pm</p>
     </div>
   </header>
 
@@ -227,7 +227,6 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
         <span class="chip" id="liveChip">Not connected</span>
         <button class="primary hidden" id="liveStart" type="button">Connect to my Navara</button>
         <button class="primary hidden" id="phoneBtn" type="button">Connect with Bluetooth</button>
-        <button class="hidden" id="otherReaderBtn" type="button">Different reader</button>
         <button class="primary hidden" id="liveSendBtn" type="button">Send drive so far to Claude</button>
         <button class="hidden" id="liveCopyBtn" type="button">Copy drive so far for Claude</button>
         <button class="primary hidden" id="installBtn" type="button">Install as Windows app</button>
@@ -1898,8 +1897,7 @@ function drawIcon(){
 /* Same steps as the laptop's reader program: read-only OBD2 requests, nothing is ever changed in the truck. */
 const phone={gen:0, run:false, dev:null, w:null, n:null, rx:"", kick:null, wake:null, isCan:false, gone:false, log:[], fails:0};
 function plog(m){ if(/failed|stuck|Lost|couldn't|No reply|No usable|didn't answer/i.test(m)){ appErr("Bluetooth: "+m); phone.trouble=(phone.trouble||0)+1; } phone.log.push(new Date().toLocaleTimeString("en-GB")+"  "+m); if(phone.log.length>300) phone.log.shift(); const b=document.getElementById("btLog"); if(b) b.textContent=phone.log.slice(-14).join("\n"); }
-const P_SVCS=[0xfff0,0xffe0,0x18f0,0xffe5,0xff12,0xbeef,"e7810a71-73ae-499d-8c15-faa9aef0c3f2","6e400001-b5a3-f393-e0a9-e50e24dcca9e","49535343-fe7d-4ae5-8fa9-9fafd205e455","0000ffe0-0000-1000-8000-00805f9b34fb"];
-const P_PREF=["e781","fff0","ffe0","18f0","ff12"];   // Vgate (IOS-Vlink) channel first
+const P_SVCS=[0x18f0];   // the only channel your IOS-Vlink uses
 const P_NAMES={"0D":"speed","0C":"rpm","04":"load","11":"throttle","10":"maf","5E":"fuel","05":"coolant","0F":"intake","0B":"map","23":"rail","24":"lambda","33":"baro"};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function pEmit(o){ if(phone.run) handleLine(JSON.stringify(o)); }
@@ -1923,48 +1921,23 @@ async function pOpen(){
       server=await withT(phone.dev.gatt.connect(),5000); plog("Connected");
     }catch(e){ phone.lastErr=(e&&e.name?e.name+": ":"")+(e&&e.message||e); plog("Connect failed: "+phone.lastErr); }
   }
-  if(!server) return false;
-  let svcs=[];
-  try{ svcs=await withT(server.getPrimaryServices(),8000); }catch(e){ plog("Couldn't list services: "+(e&&e.message||e)); return false; }
-  plog("Services: "+(svcs.map(x=>x.uuid).join(", ")||"none"));
-  let good=""; try{ good=localStorage.getItem("nfc-phone-svc")||""; }catch(e){}
-  phone.bad=phone.bad||new Set();
-  if(!phone.modeLoaded){ phone.modeLoaded=true; try{ localStorage.removeItem("nfc-phone-read"); }catch(e){} }   // always start the normal way
-  const rank=x=>{ const u=String(x.uuid).toLowerCase(); if(u===good) return -1; if(phone.bad.has(u)) return 200; const i=P_PREF.findIndex(q=>u.includes(q)); return i<0?99:i; };
-  svcs=svcs.slice().sort((x,y)=>rank(x)-rank(y)).filter(x=>!/^0000180[01af]-/.test(String(x.uuid)));
-  // Look at what each channel offers (reading the list is quick and doesn't get stuck)
-  const opts=[];
-  for(const svc of svcs){
-    if(!phone.dev.gatt.connected){ plog("Connection dropped, reconnecting"); return false; }
-    let chars; try{ chars=await withT(svc.getCharacteristics(),4000); }catch(e){ plog("  "+svc.uuid.slice(4,8)+": couldn't read: "+(e&&e.message||e)); continue; }
-    plog("  "+svc.uuid.slice(4,8)+": "+chars.map(c=>c.uuid.slice(4,8)+"["+["read","write","writeWithoutResponse","notify","indicate"].filter(k=>c.properties[k]).join("/")+"]").join(" "));
-    const n=chars.find(c=>c.properties.notify||c.properties.indicate), w=chars.find(c=>c.properties.write||c.properties.writeWithoutResponse);
-    const r=chars.find(c=>c.properties.read && (c.properties.write||c.properties.writeWithoutResponse)) || (w && chars.find(c=>c.properties.read));
-    opts.push({svc, id:String(svc.uuid).toLowerCase(), n, w, r});
+  if(!server){ phone.why="The phone couldn't link to the reader ("+(phone.lastErr||"no answer")+"). Usually the key isn't on, or the reader is still linked to another phone or app."; return false; }
+  // Your IOS-Vlink only ever answers on channel 18f0 (send on 2af1, answers come back on 2af0). Nothing else is tried.
+  const step=async(what,pr,ms)=>{ try{ return await withT(pr,ms); }catch(e){ throw new Error(what+": "+(e&&e.message||e)); } };
+  try{
+    const svc=await step("Finding channel 18f0", server.getPrimaryService(0x18f0), 6000);
+    const n=await step("Finding 2af0 (answers)", svc.getCharacteristic(0x2af0), 4000);
+    const w=await step("Finding 2af1 (questions)", svc.getCharacteristic(0x2af1), 4000);
+    plog("Asking 18f0 to send its answers\u2026");
+    await step("Turning on answers from 18f0", n.startNotifications(), 8000);
+    if(phone.n) try{ phone.n.removeEventListener("characteristicvaluechanged",pOnRx); }catch(e){}
+    n.addEventListener("characteristicvaluechanged",pOnRx);
+    phone.n=n; phone.w=w; phone.why=""; plog("Using 18f0"); return true;
+  }catch(e){
+    phone.why=e.message; plog("Couldn't use 18f0 \u2014 "+e.message);
+    try{ phone.dev.gatt.disconnect(); }catch(x){}   // a fresh link clears anything stuck
+    return false;
   }
-  if(!phone.readMode){
-    // Normal way: the reader sends its answers. Only ONE channel per connection: a stuck request blocks everything after it.
-    const o=opts.find(x=>x.n && x.w && !phone.bad.has(x.id));
-    if(o){
-      plog("Asking "+o.id.slice(4,8)+" to send its answers\u2026");
-      try{ await withT(o.n.startNotifications(),8000); }
-      catch(e){ plog("  "+o.id.slice(4,8)+" didn't answer ("+(e&&e.message||e)+"). Starting fresh with the next channel");
-        phone.nf=phone.nf||{}; phone.nf[o.id]=(phone.nf[o.id]||0)+1;
-        if(phone.nf[o.id]>=2){ phone.bad.add(o.id); try{ localStorage.removeItem("nfc-phone-svc"); }catch(x){} }
-        try{ phone.dev.gatt.disconnect(); }catch(x){}   // clears the stuck request
-        return false; }
-      if(phone.n) try{ phone.n.removeEventListener("characteristicvaluechanged",pOnRx); }catch(e){}
-      o.n.addEventListener("characteristicvaluechanged",pOnRx);
-      phone.n=o.n; phone.w=o.w; phone.r=null; phone.svcId=o.id; plog("Using "+o.id); try{ localStorage.setItem("nfc-phone-svc", o.id); localStorage.removeItem("nfc-phone-read"); }catch(e){} return true;
-    }
-    plog("None of the channels would send answers. Switching to asking the reader for each answer instead");
-    phone.readMode=true; phone.bad.clear();
-  }
-  // Backup way: write a command, then keep reading the answer back.
-  const o=opts.find(x=>x.r && x.w && !phone.bad.has(x.id+"#r"));
-  if(o){ phone.n=null; phone.w=o.w; phone.r=o.r; phone.readSvc=o.id; plog("Using "+o.id.slice(4,8)+" in ask-and-read mode"); return true; }
-  plog("No usable channel found on the reader"); phone.readMode=false; phone.bad.clear(); try{ localStorage.removeItem("nfc-phone-read"); }catch(e){}
-  return false;
 }
 function pOnRx(e){ phone.rx+=new TextDecoder().decode(e.target.value); const k=phone.kick; if(k&&phone.rx.includes(">")){ phone.kick=null; k(); } }
 async function pSend(cmd, ms=2000){
@@ -1975,20 +1948,8 @@ async function pSend(cmd, ms=2000){
   const wr = (phone.w.properties.writeWithoutResponse && phone.w.writeValueWithoutResponse) ? phone.w.writeValueWithoutResponse(data)
     : phone.w.writeValueWithResponse ? phone.w.writeValueWithResponse(data) : phone.w.writeValue(data);
   try{ await lim(wr,3000,"Sending "+cmd); }
-  catch(e){ plog(e.message+" on "+String(phone.readMode?phone.readSvc:phone.svcId||"?").slice(4,8)+"; starting fresh");
-    phone.stuck=(phone.stuck||0)+1; if(phone.stuck>=2 && !phone.readMode){ const u=phone.svcId||""; if(u){ (phone.bad=phone.bad||new Set()).add(u); try{ localStorage.removeItem("nfc-phone-svc"); }catch(x){} } phone.stuck=0; }
-    throw e; }
-  phone.stuck=0;
-  if(phone.r){
-    let last=phone.lastRead||"", t0=Date.now();   // ignore the previous answer still sitting there
-    while(Date.now()-t0<ms && !phone.rx.includes(">")){
-      await sleep(40); let v;
-      try{ v=new TextDecoder().decode(await lim(phone.r.readValue(),1500,"Reading")); }catch(e){ if(phone.gone) throw new Error("Reader disconnected"); continue; }
-      if(v && v!==last){ phone.rx+=v; last=v; }
-      else if(v && v===last && !phone.rx && Date.now()-t0>400 && v.includes(">")){ phone.rx=v; }   // same answer as last time: count it after a moment
-    }
-    phone.lastRead=last;
-  } else if(!phone.rx.includes(">")) await new Promise(r=>{ phone.kick=r; setTimeout(()=>{ if(phone.kick===r) phone.kick=null; r(); },ms); });
+  catch(e){ plog(e.message+" on 18f0; starting a fresh link"); throw e; }
+  if(!phone.rx.includes(">")) await new Promise(r=>{ phone.kick=r; setTimeout(()=>{ if(phone.kick===r) phone.kick=null; r(); },ms); });
   return phone.rx.replace(/>/g,"").replace(/\0/g,"").trim();
 }
 async function pQuery(code, ms=1500){
@@ -2048,12 +2009,12 @@ async function phoneLoop(){
     if(!alive()) break;
     if(!ok){ try{ phone.dev.gatt.disconnect(); }catch(e){} phone.fails=(phone.fails||0)+1; $("btReportBtn").classList.remove("hidden");
       $("btLogBox").classList.remove("hidden");
-      pEmit({type:"status",state:"no_reader",msg:"Trying to reach "+(phone.dev.name||"the reader")+"… try "+phone.fails+". It keeps trying by itself every few seconds. Check the key is on and the reader's light is on."+(phone.fails>=6?" Still nothing? Unplug the reader and plug it back in.":"")});
+      pEmit({type:"status",state:"no_reader",msg:"Not connected (try "+phone.fails+"). Why: "+(phone.why||"no answer from the reader")+" Trying again every few seconds."+(phone.fails>=6?" Still nothing? Unplug the reader and plug it back in.":"")});
       await sleep(2500); continue; }
     phone.fails=0;
     try{
       plog("Waking the reader (ATZ)"); let r=await pSend("ATZ",3000); plog("Reply to ATZ: "+JSON.stringify(r.slice(0,60)));
-      if(phone.r && !r){ const r2=await pSend("ATI",2000); if(!r2){ plog("No reply in ask-and-read mode on "+phone.readSvc.slice(4,8)+"; going back to the normal way"); phone.readMode=false; phone.bad=new Set(); phone.nf={}; throw new Error("no reply"); } r=r2; } if(!/ELM|OBD|v\d/.test(r)){ r=await pSend("ATI",2000); plog("Reply to ATI: "+JSON.stringify(r.slice(0,60))); }
+      if(!r){ phone.why="The reader linked but didn't answer its wake-up call (ATZ)."; plog("No reply to ATZ on 18f0"); throw new Error("no reply"); } if(!/ELM|OBD|v\d/.test(r)){ r=await pSend("ATI",2000); plog("Reply to ATI: "+JSON.stringify(r.slice(0,60))); }
       const readerId=r.replace(/^\s*AT[ZI]\s*/,"").replace(/\s+/g," ").trim()||"OBD2 reader";
       for(const c of ["ATE0","ATL0","ATS0","ATH0","ATAT1","ATSP0"]) await pSend(c,1500);
       pEmit({type:"status",state:"reader",msg:"Reader connected ("+readerId+"). Start the engine."});
@@ -2109,7 +2070,7 @@ function phoneStart(dev){
   phone.dev=dev; phone.run=true; live.readerName=dev.name||"your reader";
   dev.addEventListener("gattserverdisconnected",()=>{ phone.gone=true; const k=phone.kick; if(k){ phone.kick=null; k(); } });
   try{ localStorage.setItem("nfc-phone-dev", dev.id); if(dev.name) localStorage.setItem("nfc-phone-name", dev.name); }catch(e){}
-  $("phoneBtn").classList.add("hidden"); $("otherReaderBtn").classList.add("hidden"); $("liveStop").classList.remove("hidden"); $("btLogBox").classList.remove("hidden"); $("btReportBtn").classList.remove("hidden"); $("simBtn").classList.add("hidden");
+  $("phoneBtn").classList.add("hidden"); $("liveStop").classList.remove("hidden"); $("btLogBox").classList.remove("hidden"); $("btReportBtn").classList.remove("hidden"); $("simBtn").classList.add("hidden");
   keepAwake();
   // the phone's GPS gives the route and the height for the hills chart
   try{ if(navigator.geolocation && phone.geoId==null) phone.geoId=navigator.geolocation.watchPosition(p=>{ const c=p.coords; phone.geo={lat:+c.latitude.toFixed(6), lon:+c.longitude.toFixed(6), alt:(c.altitude!=null&&isFinite(c.altitude))?+c.altitude.toFixed(1):null, at:Date.now()}; },()=>{},{enableHighAccuracy:true,maximumAge:5000}); }catch(e){}
@@ -2133,7 +2094,6 @@ async function pickReader(any){
   const dev=await navigator.bluetooth.requestDevice(opts); plog("Picked: "+(dev.name||"(no name)")+" id "+dev.id); return dev;
 }
 function phoneBtnLabel(){ const n=readerName(); $("phoneBtn").textContent = n ? "Connect to "+n : "Connect with Bluetooth"; }
-$("otherReaderBtn").addEventListener("click",async()=>{ try{ const dev=await pickReader(true); try{ localStorage.setItem("nfc-phone-name", dev.name||""); }catch(e){} phoneBtnLabel(); phoneStart(dev); }catch(e){ if(e&&e.name!=="NotFoundError") setLiveMsg("Bluetooth didn't work: "+String(e&&e.message||e)); } });
 $("phoneBtn").addEventListener("click",async()=>{
   phone.needTap=false;
   try{
@@ -2141,7 +2101,6 @@ $("phoneBtn").addEventListener("click",async()=>{
     phoneStart(dev);
   }catch(e){
     const n=e&&e.name;
-    if(n==="NotFoundError") $("otherReaderBtn").classList.remove("hidden");
     if(n==="NotFoundError") setLiveMsg(readerName() ? readerName()+" wasn't found. Check the reader is plugged in and the key is on, then try again. Using a different reader? Press Different reader." : "No reader was chosen. Make sure the reader is plugged in and the key is on, then press Connect with Bluetooth and pick IOS-Vlink.");
     else if(n==="SecurityError"||n==="NotAllowedError"){ setLiveMsg("Bluetooth was blocked ("+String(e.message||n)+"). In your phone's Settings, check Chrome is allowed Bluetooth and Nearby devices, and that Bluetooth and Location are switched on, then try again."); }
     else setLiveMsg("Bluetooth didn't work: "+String(e&&e.message||e));
@@ -2154,7 +2113,7 @@ async function initPhone(){
       : "This browser can't use Bluetooth. On an Android phone, open this page in Chrome to connect to the reader. Your saved trips and charts still work here.");
     return;
   }
-  $("phoneBtn").classList.remove("hidden"); if(!readerName()) $("otherReaderBtn").classList.remove("hidden"); phoneBtnLabel();
+  $("phoneBtn").classList.remove("hidden"); phoneBtnLabel();
   setLiveMsg(readerName() ? "Press Connect to "+readerName()+". Keep this page open with the screen on while you drive. It records, saves and explains each drive by itself."
     : "Press Connect with Bluetooth and pick your reader (IOS-Vlink). Keep this page open with the screen on while you drive. It records, saves and explains each drive by itself.");
   // Reconnect by itself to a reader chosen before, where the browser allows it
@@ -2545,7 +2504,7 @@ $("scanSend").addEventListener("click",async()=>{
 showScan();
 
 /* ---------- keep the app up to date by itself ---------- */
-const APP_VERSION="2026-12-26b";
+const APP_VERSION="2026-12-27b";
 async function checkForUpdate(){
   if(location.protocol!=="https:" || live.drive) return;   // never reload in the middle of a drive
   try{ const r=await fetch("index.html?v="+Date.now(),{cache:"no-store"}); if(!r.ok) return;
