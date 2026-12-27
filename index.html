@@ -206,7 +206,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
   <header class="top">
     <div class="lead">
       <h1>Navara Fuel Coach</h1>
-      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 27 Dec, 1:10 pm</p>
+      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 27 Dec, 1:25 pm</p>
     </div>
   </header>
 
@@ -1897,7 +1897,7 @@ function drawIcon(){
 /* Same steps as the laptop's reader program: read-only OBD2 requests, nothing is ever changed in the truck. */
 const phone={gen:0, run:false, dev:null, w:null, n:null, rx:"", kick:null, wake:null, isCan:false, gone:false, log:[], fails:0};
 function plog(m){ if(/failed|stuck|Lost|couldn't|No reply|No usable|didn't answer/i.test(m)){ appErr("Bluetooth: "+m); phone.trouble=(phone.trouble||0)+1; } phone.log.push(new Date().toLocaleTimeString("en-GB")+"  "+m); if(phone.log.length>300) phone.log.shift(); const b=document.getElementById("btLog"); if(b) b.textContent=phone.log.slice(-14).join("\n"); }
-const P_SVCS=[0x18f0];   // the only channel your IOS-Vlink uses
+const P_SVCS=["000018f0-0000-1000-8000-00805f9b34fb"];   // the only channel your IOS-Vlink uses
 const P_NAMES={"0D":"speed","0C":"rpm","04":"load","11":"throttle","10":"maf","5E":"fuel","05":"coolant","0F":"intake","0B":"map","23":"rail","24":"lambda","33":"baro"};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function pEmit(o){ if(phone.run) handleLine(JSON.stringify(o)); }
@@ -1921,21 +1921,32 @@ async function pOpen(){
   for(let attempt=1; attempt<=1 && !server; attempt++){
     try{ try{ if(phone.dev.gatt.connected) phone.dev.gatt.disconnect(); }catch(e){}
       plog("Connecting to "+(phone.dev.name||"reader")+" (attempt "+attempt+")");
-      server=await withT(phone.dev.gatt.connect(),5000); plog("Connected");
+      server=await withT(phone.dev.gatt.connect(),8000); plog("Connected");
     }catch(e){ phone.lastErr=(e&&e.name?e.name+": ":"")+(e&&e.message||e); plog("Connect failed: "+phone.lastErr); }
   }
   if(!server){ phone.why="The phone couldn't link to the reader ("+(phone.lastErr||"no answer")+"). Usually the key isn't on, or the reader is still linked to another phone or app."; return false; }
-  // Your IOS-Vlink only ever answers on channel 18f0 (send on 2af1, answers come back on 2af0). Nothing else is tried.
+  // Your IOS-Vlink (Vgate) only ever talks on channel 18f0: questions go to 2af1, answers come back on 2af0.
+  // Android quirk: the link can report "connected" while the phone is still finding the reader's channels.
+  // Asking for answers before that finishes hangs forever. So: pause, list the channels fully, pause, then ask.
+  const S="000018f0-0000-1000-8000-00805f9b34fb", RX="00002af0-0000-1000-8000-00805f9b34fb", TX="00002af1-0000-1000-8000-00805f9b34fb";
   const step=async(what,pr,ms)=>{ try{ return await withT(pr,ms); }catch(e){ throw new Error(what+": "+(e&&e.message||e)); } };
   try{
-    const svc=await step("Finding channel 18f0", server.getPrimaryService(0x18f0), 6000);
-    const n=await step("Finding 2af0 (answers)", svc.getCharacteristic(0x2af0), 4000);
-    const w=await step("Finding 2af1 (questions)", svc.getCharacteristic(0x2af1), 4000);
+    await sleep(600);
+    const svcs=await step("Finding the reader's channels", server.getPrimaryServices(), 10000);
+    const svc=svcs.find(x=>String(x.uuid).toLowerCase()===S);
+    if(!svc) throw new Error("Channel 18f0 isn't there (found: "+(svcs.map(x=>String(x.uuid).slice(4,8)).join(", ")||"none")+")");
+    const chars=await step("Reading channel 18f0", svc.getCharacteristics(), 6000);
+    const n=chars.find(c=>String(c.uuid).toLowerCase()===RX), w=chars.find(c=>String(c.uuid).toLowerCase()===TX);
+    if(!n || !w) throw new Error("18f0 is missing "+(!n?"2af0":"2af1"));
+    await sleep(300);
     plog("Asking 18f0 to send its answers\u2026");
-    await step("Turning on answers from 18f0", n.startNotifications(), 8000);
+    for(let k=1;;k++){   // "busy" errors just mean try again in a moment
+      try{ await step("Turning on answers from 18f0", n.startNotifications(), 10000); break; }
+      catch(e){ if(k<5 && /busy|in progress|NotSupported|unknown/i.test(e.message)){ await sleep(250); continue; } throw e; }
+    }
     if(phone.n) try{ phone.n.removeEventListener("characteristicvaluechanged",pOnRx); }catch(e){}
     n.addEventListener("characteristicvaluechanged",pOnRx);
-    phone.n=n; phone.w=w; phone.why=""; plog("Using 18f0"); return true;
+    phone.n=n; phone.w=w; phone.why=""; plog("Using 18f0"); await sleep(200); return true;
   }catch(e){
     phone.why=e.message; plog("Couldn't use 18f0 \u2014 "+e.message);
     try{ phone.dev.gatt.disconnect(); }catch(x){}   // a fresh link clears anything stuck
@@ -2507,7 +2518,7 @@ $("scanSend").addEventListener("click",async()=>{
 showScan();
 
 /* ---------- keep the app up to date by itself ---------- */
-const APP_VERSION="2026-12-27c";
+const APP_VERSION="2026-12-27d";
 async function checkForUpdate(){
   if(location.protocol!=="https:" || live.drive) return;   // never reload in the middle of a drive
   try{ const r=await fetch("index.html?v="+Date.now(),{cache:"no-store"}); if(!r.ok) return;
