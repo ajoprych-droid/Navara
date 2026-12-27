@@ -206,7 +206,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
   <header class="top">
     <div class="lead">
       <h1>Navara Fuel Coach</h1>
-      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 27 Dec, 1:00 pm</p>
+      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 27 Dec, 1:10 pm</p>
     </div>
   </header>
 
@@ -1913,7 +1913,10 @@ async function pOpen(){
       try{ phone.dev.watchAdvertisements().catch(()=>fin(null)); }catch(e){ fin(null); } setTimeout(()=>fin(false),3000); });
     try{ if(phone.dev.watchingAdvertisements && phone.dev.unwatchAdvertisements) phone.dev.unwatchAdvertisements(); }catch(e){}
     plog(heard===true?"Reader is in range":heard===false?"Didn't hear the reader yet":"Can't listen for the reader on this phone");
-    // Whatever it heard, go on and connect: some phones never report hearing the reader even when it's right there.
+    // Connecting before the reader is heard fails ("no longer in range") and leaves Android's Bluetooth in a bad state,
+    // which then stops 18f0 sending answers. So wait until it's heard (but connect anyway after 4 quiet listens).
+    if(heard===false){ phone.quiet=(phone.quiet||0)+1; if(phone.quiet<4){ phone.why="The reader isn't sending a signal yet. Is the key on?"; return false; } }
+    phone.quiet=0;
   }
   for(let attempt=1; attempt<=1 && !server; attempt++){
     try{ try{ if(phone.dev.gatt.connected) phone.dev.gatt.disconnect(); }catch(e){}
@@ -2010,7 +2013,7 @@ async function phoneLoop(){
     if(!ok){ try{ phone.dev.gatt.disconnect(); }catch(e){} phone.fails=(phone.fails||0)+1; $("btReportBtn").classList.remove("hidden");
       $("btLogBox").classList.remove("hidden");
       pEmit({type:"status",state:"no_reader",msg:"Not connected (try "+phone.fails+"). Why: "+(phone.why||"no answer from the reader")+" Trying again every few seconds."+(phone.fails>=6?" Still nothing? Unplug the reader and plug it back in.":"")});
-      await sleep(2500); continue; }
+      await sleep(/Turning on answers/.test(phone.why||"")?6000:1500); continue; }   // after a stuck link, give Android time to let go
     phone.fails=0;
     try{
       plog("Waking the reader (ATZ)"); let r=await pSend("ATZ",3000); plog("Reply to ATZ: "+JSON.stringify(r.slice(0,60)));
@@ -2504,7 +2507,7 @@ $("scanSend").addEventListener("click",async()=>{
 showScan();
 
 /* ---------- keep the app up to date by itself ---------- */
-const APP_VERSION="2026-12-27b";
+const APP_VERSION="2026-12-27c";
 async function checkForUpdate(){
   if(location.protocol!=="https:" || live.drive) return;   // never reload in the middle of a drive
   try{ const r=await fetch("index.html?v="+Date.now(),{cache:"no-store"}); if(!r.ok) return;
