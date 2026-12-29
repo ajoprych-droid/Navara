@@ -214,7 +214,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
   <header class="top">
     <div class="lead">
       <h1>Navara Fuel Coach</h1>
-      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 29 Dec, 12:45 pm</p>
+      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 29 Dec, 5:55 pm</p>
     </div>
   </header>
 
@@ -278,7 +278,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
     <div class="chartbox"><canvas id="cLive" aria-label="Live speed and fuel flow"></canvas></div>
     <p class="legendnote">Records by itself when the engine starts, and saves the drive to the Archive about 45 seconds after you switch off.</p>
     <p class="small" id="healthLine"><span class="muted">Engine health (check engine light and fault codes) shows here once the reader connects.</span></p>
-    <details id="btLogBox" class="hidden" style="margin-top:10px"><summary class="small"><b>What the Bluetooth is doing</b></summary><button id="btReportBtn" type="button" style="margin-top:6px">Copy Bluetooth report for Claude</button><pre id="btLog" class="small" style="white-space:pre-wrap;margin:6px 0 0;font-family:var(--mono);font-size:12px;line-height:1.4"></pre></details>
+    <details id="btLogBox" class="hidden" style="margin-top:10px"><summary class="small"><b>What the Bluetooth is doing</b></summary><button id="btReportBtn" type="button" style="margin-top:6px">Send Bluetooth report to Claude</button><pre id="btLog" class="small" style="white-space:pre-wrap;margin:6px 0 0;font-family:var(--mono);font-size:12px;line-height:1.4"></pre></details>
   </section>
 
   <section class="panel drop" id="drop">
@@ -406,7 +406,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
   <section class="panel" id="appLogPanel" style="gap:8px">
     <h2>App problems</h2>
     <p class="muted small" id="appLogNote">Anything that goes wrong in the app is noted here, along with what the Bluetooth was doing.</p>
-    <div class="row"><button class="primary" id="appLogCopy" type="button">Copy app log for Claude</button></div>
+    <div class="row"><button class="primary" id="appLogCopy" type="button">Send app log to Claude</button></div>
     <pre id="appLogView" class="small" style="white-space:pre-wrap;margin:0;font-family:var(--mono);font-size:12px;line-height:1.4;max-height:40vh;overflow:auto"></pre>
   </section>
 
@@ -2461,10 +2461,15 @@ async function copyOut(text){
 function pasteTip(){ const t=document.createElement("div"); t.textContent="Copied. In your Claude chat, press and hold the message box, tap Paste, then send."; t.style.cssText="position:fixed;left:12px;right:12px;bottom:92px;z-index:99;background:#16a34a;color:#fff;padding:14px 16px;border-radius:12px;font-size:17px;font-weight:600;box-shadow:0 6px 20px rgba(0,0,0,.4)"; document.body.append(t); setTimeout(()=>t.remove(),9000); }
 async function shareOut(title, text, file){
   let done=false, fileSent=false;
-  const copied=await copyOut(text); if(copied) pasteTip();   // copy first: sharing into Claude sometimes arrives empty
-  try{ if(navigator.share){ const data={title, text}; if(file && navigator.canShare && navigator.canShare({files:[file]})){ data.files=[file]; fileSent=true; } await navigator.share(data); done=true; } }
+  const copied=await copyOut(text);   // quiet backup, in case the share arrives empty
+  // Share straight into Claude. The words also go as a small text file, because Claude sometimes drops shared text but keeps files.
+  const files=[]; try{ files.push(new File([text], (title||"Navara").replace(/[^A-Za-z0-9 _-]/g,"")+".txt", {type:"text/plain"})); }catch(e){}
+  if(file) files.push(file);
+  try{ if(navigator.share){ const data={title, text};
+      if(files.length && navigator.canShare && navigator.canShare({files})){ data.files=files; fileSent=!!file; }
+      await navigator.share(data); done=true; } }
   catch(e){ if(e && e.name==="AbortError") done=true; }
-  if(copied) done=true;
+  if(!done && copied){ pasteTip(); done=true; }   // only if sharing didn't work at all
   if(file && !fileSent && done) saveToPhone(file);
   return done;
 }
@@ -2630,7 +2635,7 @@ $("scanSend").addEventListener("click",async()=>{
 showScan();
 
 /* ---------- keep the app up to date by itself ---------- */
-const APP_VERSION="2026-12-29e";
+const APP_VERSION="2026-12-29f";
 async function checkForUpdate(){
   if(location.protocol!=="https:" || live.drive) return;   // never reload in the middle of a drive
   try{ const r=await fetch("index.html?v="+Date.now(),{cache:"no-store"}); if(!r.ok) return;
@@ -2651,12 +2656,12 @@ $("liveSendBtn").addEventListener("click",e=>sendLiveToClaude(e.currentTarget));
 $("liveCopyBtn").dataset.mode="copy"; $("liveCopyBtn").addEventListener("click",e=>sendLiveToClaude(e.currentTarget));
 function appLogText(){ let L=[]; try{ L=JSON.parse(localStorage.getItem("nfc-errlog")||"[]"); }catch(e){}
   return "My Navara app log. What's going wrong, and can you fix it?\n\nApp version: "+APP_VERSION+"\nPhone: "+navigator.userAgent+"\nStatus shown: "+$("liveMsg").textContent+"\n\nProblems noted:\n"+(L.join("\n")||"(none)")+"\n\nBluetooth, this session:\n"+(phone.log.join("\n")||"(nothing yet)"); }
-$("appLogCopy").addEventListener("click",async()=>{ const ok=await copyOut(appLogText()); if(ok) pasteTip(); else $("appLogNote").textContent="Couldn't copy on this phone."; });
+$("appLogCopy").addEventListener("click",async()=>{ const ok=await shareOut("Navara app log", appLogText(), null); if(!ok) $("appLogNote").textContent="Couldn't send on this phone."; });
 try{ const L=JSON.parse(localStorage.getItem("nfc-errlog")||"[]"); $("appLogView").textContent=L.slice().reverse().join("\n")||"No problems noted."; }catch(e){}
 $("btReportBtn").addEventListener("click",async()=>{
   const text=appLogText();
-  const ok=await copyOut(text);
-  if(ok) pasteTip(); else setLiveMsg("Couldn't copy the report on this phone. Take a screenshot of the Bluetooth box instead.");
+  const ok=await shareOut("Navara Bluetooth report", text, null);
+  if(!ok) setLiveMsg("Couldn't send the report on this phone. Take a screenshot of the Bluetooth box instead.");
 });
 
 /* ---------- start ---------- */
