@@ -160,7 +160,8 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
 .trip{border:1px solid var(--line);border-left:6px solid var(--blue);border-radius:10px;padding:14px;display:grid;gap:8px;background:var(--panel)}
 .trip.good{border-left-color:var(--good)}.trip.thirsty{border-left-color:var(--bad)}
 .trip .date{font-family:var(--display);font-size:2.1rem;font-weight:700;line-height:1.05}
-.trip .readings summary{cursor:pointer;font-weight:600;padding:4px 0}
+.trip .readings summary,.trip .more>summary{cursor:pointer;font-weight:600;padding:4px 0}
+.trip .morebody{display:grid;gap:8px;margin-top:6px}
 .rtab{border-collapse:collapse;font-size:12px;font-family:var(--mono);width:100%}
 .rtab th,.rtab td{padding:3px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
 .rtab th:first-child,.rtab td:first-child{text-align:left}
@@ -211,7 +212,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
   <header class="top">
     <div class="lead">
       <h1>Navara Fuel Coach</h1>
-      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 29 Dec, 12:10 pm</p>
+      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 29 Dec, 12:20 pm</p>
     </div>
   </header>
 
@@ -1472,16 +1473,19 @@ function renderHistory(){
     const start=new Date((h.savedAt||Date.now())-(h.minutes||0)*60000);
     const cls=!isFinite(h.l100)?"":(h.l100>expA+0.3?" thirsty":(h.l100<=expA?" good":""));
     const c=el("article","trip"+cls);
-    c.append(el("div","date",start.toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"long",year:"numeric"})));
-    c.append(el("div","time","Set off "+start.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})+" · "+fmt(h.minutes,0)+" min"));
+    c.append(el("div","date",start.toLocaleDateString("en-GB",Object.assign({weekday:"short",day:"numeric",month:"short"}, start.getFullYear()!==new Date().getFullYear()?{year:"numeric"}:{}))));
+    c.append(el("div","time","Set off "+start.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})+" · "+fmt(h.minutes,0)+" min · "+U.econ(h.l100)+" "+U.econUnit+" · "+U.dist(h.km)+" "+U.distUnit));
+    // everything else stays folded away until "More" is tapped
+    const more=el("details","more"); more.append(el("summary",null,"More"));
+    const mb=el("div","morebody"); more.append(mb);
     const note=el("input","note"); note.type="text"; note.maxLength=120; note.value=h.note||""; note.placeholder="What journey was this? e.g. Home to the yard"; note.setAttribute("aria-label","What journey this was");
     note.addEventListener("change",async()=>{ try{ await db.collection("data/users/"+uid).doc(h.id).update({note:note.value.trim()}); }catch(e){ $("histNote").textContent="Couldn't save the journey name. Try again."; } });
-    c.append(note);
+    mb.append(note);
     const st=el("div","stats");
     const stat=(v,u)=>{ const s=el("span"); s.append(el("b",null,v)," "+u); return s; };
-    st.append(stat(U.econ(h.l100),U.econUnit), stat(U.dist(h.km),U.distUnit), stat(fmt(h.idleMin,0),"min idling"), stat(fmt(h.extraL,2),"L extra fuel"));
-    c.append(st);
-    if(h.elevClimb!=null){ const n=h.elevNet||0; c.append(el("div","stats","Hills: climbed "+h.elevClimb+" m · down "+h.elevDrop+" m · "+(Math.abs(n)<10?"finished level":(n>0?"finished "+n+" m higher":"finished "+(-n)+" m lower")))); }
+    st.append(stat(fmt(h.idleMin,0),"min idling"), stat(fmt(h.extraL,2),"L extra fuel"));
+    mb.append(st);
+    if(h.elevClimb!=null){ const n=h.elevNet||0; mb.append(el("div","stats","Hills: climbed "+h.elevClimb+" m · down "+h.elevDrop+" m · "+(Math.abs(n)<10?"finished level":(n>0?"finished "+n+" m higher":"finished "+(-n)+" m lower")))); }
     const row=el("div","row");
     if(h.csvPath || h.cloud || h.explanation){ const op=el("button","primary","Open this drive"); op.type="button"; op.addEventListener("click",()=>openTrip(h)); row.append(op); }
     const sc=el("button",null,"Send to Claude"); sc.type="button"; sc.addEventListener("click",()=>sendToClaude(h,sc)); row.append(sc);
@@ -1490,11 +1494,13 @@ function renderHistory(){
     del.addEventListener("click",async()=>{
       if(!armed){ armed=true; del.textContent="Tap again to remove"; setTimeout(()=>{ armed=false; del.textContent="Remove"; },4000); return; }
       del.disabled=true; try{ await db.collection("data/users/"+uid).doc(h.id).delete(); if(h.cloud) seriesRef(h.id).delete().catch(()=>{}); }catch(e){ del.disabled=false; $("histNote").textContent="Couldn't remove that drive. Try again."; } });
-    row.append(del); c.append(row);
+    row.append(del); mb.append(row);
     const dd=el("details","readings"); dd.append(el("summary",null,"See the readings"));
     const body=el("div","rbody"); body.textContent="Opening\u2026"; dd.append(body);
     dd.addEventListener("toggle",()=>{ if(dd.open && !dd.dataset.done){ dd.dataset.done=1; showReadings(h, body); } });
-    c.append(dd); box.append(c);
+    mb.append(dd);
+    if(h.note) c.append(el("div","time",h.note));
+    c.append(more); box.append(c);
   }
   if(typeof Chart==="undefined") return;
   const rows=[...history].sort((a,b)=>(b.savedAt||0)-(a.savedAt||0));   // newest at the top const ink=css("--muted"), grid=css("--line"), blue=css("--blue"), bad=css("--bad");
@@ -2557,7 +2563,7 @@ $("scanSend").addEventListener("click",async()=>{
 showScan();
 
 /* ---------- keep the app up to date by itself ---------- */
-const APP_VERSION="2026-12-29b";
+const APP_VERSION="2026-12-29c";
 async function checkForUpdate(){
   if(location.protocol!=="https:" || live.drive) return;   // never reload in the middle of a drive
   try{ const r=await fetch("index.html?v="+Date.now(),{cache:"no-store"}); if(!r.ok) return;
