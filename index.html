@@ -214,7 +214,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
   <header class="top">
     <div class="lead">
       <h1>Navara Fuel Coach</h1>
-      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 29 Dec, 5:55 pm</p>
+      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 29 Dec, 6:20 pm</p>
     </div>
   </header>
 
@@ -2015,7 +2015,7 @@ async function pOpen(){
   phone.gone=false;
   const withT=(pr,ms)=>Promise.race([pr,new Promise((_,rej)=>setTimeout(()=>rej(new Error("timed out after "+ms/1000+" s")),ms))]);
   let server=null;
-  if(phone.dev.watchAdvertisements && !phone.dev.gatt.connected){
+  if(!phone.picked && phone.dev.watchAdvertisements && !phone.dev.gatt.connected){
     phone.watchAb=new AbortController();
     plog("Listening for "+(phone.dev.name||"the reader")+"…");
     const heard=await new Promise(res=>{ let done=false; const fin=v=>{ if(!done){ done=true; try{ phone.dev.removeEventListener("advertisementreceived",on); }catch(e){} res(v); } };
@@ -2026,8 +2026,7 @@ async function pOpen(){
     plog(heard===true?"Reader is in range":heard===false?"Didn't hear the reader yet":"Can't listen for the reader on this phone");
     // Connecting before the reader is heard fails ("no longer in range") and leaves Android's Bluetooth in a bad state,
     // which then stops 18f0 sending answers. So wait until it's heard (but connect anyway after 4 quiet listens).
-    if(heard===false){ phone.quiet=(phone.quiet||0)+1; if(phone.quiet<4){ phone.why="The reader isn't sending a signal yet. Is the key on?"; return false; } }
-    phone.quiet=0;
+    if(heard===false){ phone.why="The reader isn't sending a signal. It's probably still linked to another app (like Car Scanner or Torque), or stuck."; return false; }
   }
   for(let attempt=1; attempt<=1 && !server; attempt++){
     try{ try{ if(phone.dev.gatt.connected) phone.dev.gatt.disconnect(); }catch(e){}
@@ -2134,8 +2133,19 @@ async function phoneLoop(){
     if(!alive()) break;
     if(!ok){ try{ phone.dev.gatt.disconnect(); }catch(e){} phone.fails=(phone.fails||0)+1; $("btReportBtn").classList.remove("hidden");
       $("btLogBox").classList.remove("hidden");
-      pEmit({type:"status",state:"no_reader",msg:"Not connected (try "+phone.fails+"). Why: "+(phone.why||"no answer from the reader")+" Trying again every few seconds."+(phone.fails>=6?" Still nothing? Unplug the reader and plug it back in.":"")});
-      await sleep(/Turning on answers/.test(phone.why||"")?6000:1500); continue; }   // after a stuck link, give Android time to let go
+      const limit = phone.picked ? 3 : 1;
+      if(phone.fails>=limit){
+        // Trying the same thing again and again only jams Android's Bluetooth. Hand over to the way that works:
+        // a tap opens Chrome's picker, which finds the reader fresh, exactly like the old app did.
+        plog("Stopped trying. Why: "+(phone.why||"no answer")+" Waiting for a tap to connect the reliable way.");
+        phone.run=false; phone.gen++;
+        $("liveStop").classList.add("hidden"); $("phoneBtn").classList.remove("hidden"); phoneBtnLabel();
+        setChip("Not connected","off");
+        setLiveMsg("Not connected. Why: "+(phone.why||"no answer from the reader")+" Tap anywhere to connect."+(/another app|stuck|Connection attempt failed/.test(phone.why||"")?" If it still won't, unplug the reader for 5 seconds.":""));
+        armTap(); return;
+      }
+      pEmit({type:"status",state:"no_reader",msg:"Not connected (try "+phone.fails+" of "+limit+"). Why: "+(phone.why||"no answer from the reader")});
+      await sleep(3000*Math.pow(2,phone.fails-1)); continue; }   // 3 s, then 6 s: give Android time to let go
     phone.fails=0;
     try{
       plog("Waking the reader (ATZ)"); let r=await pSend("ATZ",3000); plog("Reply to ATZ: "+JSON.stringify(r.slice(0,60)));
@@ -2189,8 +2199,8 @@ async function keepAwake(){
   try{ if(phone.run && navigator.wakeLock && document.visibilityState==="visible" && !phone.wake){ phone.wake=await navigator.wakeLock.request("screen"); phone.wake.addEventListener("release",()=>{ phone.wake=null; }); } }catch(e){}
 }
 document.addEventListener("visibilitychange",keepAwake);
-function phoneStart(dev){
-  phone.trouble=0;
+function phoneStart(dev, picked){
+  phone.trouble=0; phone.picked=!!picked; phone.fails=0;
   if(phone.run) return;
   phone.dev=dev; phone.run=true; live.readerName=dev.name||"your reader";
   dev.addEventListener("gattserverdisconnected",()=>{ phone.gone=true; const k=phone.kick; if(k){ phone.kick=null; k(); } });
@@ -2223,7 +2233,7 @@ $("phoneBtn").addEventListener("click",async()=>{
   phone.needTap=false;
   try{
     const dev=await pickReader(false);
-    phoneStart(dev);
+    phoneStart(dev, true);
   }catch(e){
     const n=e&&e.name;
     if(n==="NotFoundError") setLiveMsg(readerName() ? readerName()+" wasn't found. Check the reader is plugged in and the key is on, then try again. Using a different reader? Press Different reader." : "No reader was chosen. Make sure the reader is plugged in and the key is on, then press Connect with Bluetooth and pick IOS-Vlink.");
@@ -2252,9 +2262,12 @@ async function initPhone(){
     if(dev){ setLiveMsg("Connecting to "+(dev.name||"your reader")+" by itself…"); phoneStart(dev); return; }
     plog("This phone didn't keep permission for the reader, so it needs one tap");
   }catch(e){}
-  // Chrome only lets a page open Bluetooth after a touch, so the first touch anywhere connects.
-  phone.needTap=true;
   setLiveMsg("Tap anywhere on the screen to connect to "+(readerName()||"your reader")+".");
+  armTap();
+}
+// Chrome only lets a page open Bluetooth after a touch, so the next touch anywhere connects.
+function armTap(){
+  if(phone.needTap) return; phone.needTap=true;
   const onTap=ev=>{
     if(!phone.needTap){ document.removeEventListener("pointerup",onTap,true); return; }
     if(ev.target.closest("button,a,input,select,textarea,summary,label,nav")) return;
@@ -2262,6 +2275,8 @@ async function initPhone(){
   };
   document.addEventListener("pointerup",onTap,true);
 }
+// Let go of the reader properly when the app is closed, so it's free (and advertising) next time.
+window.addEventListener("pagehide",()=>{ try{ if(phone.dev && phone.dev.gatt.connected) phone.dev.gatt.disconnect(); }catch(e){} });
 async function initDesktop(){
   let dk=null; try{ dk=await claude.use("desktop"); }catch(e){}
   live.desktop=dk;
@@ -2635,7 +2650,7 @@ $("scanSend").addEventListener("click",async()=>{
 showScan();
 
 /* ---------- keep the app up to date by itself ---------- */
-const APP_VERSION="2026-12-29f";
+const APP_VERSION="2026-12-29g";
 async function checkForUpdate(){
   if(location.protocol!=="https:" || live.drive) return;   // never reload in the middle of a drive
   try{ const r=await fetch("index.html?v="+Date.now(),{cache:"no-store"}); if(!r.ok) return;
