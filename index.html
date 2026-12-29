@@ -161,7 +161,9 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
 .trip.good{border-left-color:var(--good)}.trip.thirsty{border-left-color:var(--bad)}
 .trip .date{font-family:var(--display);font-size:2.1rem;font-weight:700;line-height:1.05}
 .trip .readings summary,.trip .more>summary{cursor:pointer;font-weight:600;padding:4px 0}
-.trip .morebody{display:grid;gap:8px;margin-top:6px}
+.trip .morebody,#allInsights .morebody{display:grid;gap:8px;margin-top:6px}
+.why{margin:0;padding-left:18px;font-size:.95rem;line-height:1.4}
+#allInsights>summary{cursor:pointer;font-weight:600}
 .rtab{border-collapse:collapse;font-size:12px;font-family:var(--mono);width:100%}
 .rtab th,.rtab td{padding:3px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
 .rtab th:first-child,.rtab td:first-child{text-align:left}
@@ -212,7 +214,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
   <header class="top">
     <div class="lead">
       <h1>Navara Fuel Coach</h1>
-      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 29 Dec, 12:20 pm</p>
+      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 29 Dec, 12:35 pm</p>
     </div>
   </header>
 
@@ -411,7 +413,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
     <h2>Archive of your drives</h2>
     <p class="muted small" id="histNote">Saved trips let you see whether your fuel use is getting better or worse.</p>
     <div class="chartbox" id="histChartBox"><canvas id="cHist" aria-label="Fuel economy of saved trips"></canvas></div>
-    <p class="muted small">Type what each journey was in the box under its date, so you know what you were doing on that day. Green means better than your target, red means worse.</p>
+    <details class="more" id="allInsights"><summary>What your drives have in common</summary><div class="morebody" id="allInsightsBody"></div></details>
     <div class="tripcards" id="tripCards"></div>
   </section>
 
@@ -1305,7 +1307,8 @@ $("calBtn").addEventListener("click",()=>{
   if(!R || !isFinite(R.l100)){ $("calNote").textContent="Open a drive first."; return; }
   if(state.isSample){ $("calNote").textContent="This is the made-up example drive. Use one of your own drives."; return; }
   if(!(dash>=2 && dash<=60)){ $("calNote").textContent=U.uk?"Type the mpg your dash showed.":"Type the L/100 km your dash showed."; return; }
-  const e=saveDashEntry(R.l100, dash, R.km, false); $("calNote").textContent="App "+fmt(e.app_mpg)+" · Dash "+fmt(e.dash_mpg)+" · Difference "+(e.difference_mpg>=0?"+":"")+fmt(e.difference_mpg)+" mpg. Saved.";
+  const e=saveDashEntry(R.l100, dash, R.km, false);
+  if(state.openTrip && db) db.collection("data/users/"+uid).doc(state.openTrip.id).update({dashMpg:e.dash_mpg}).catch(()=>{}); $("calNote").textContent="App "+fmt(e.app_mpg)+" · Dash "+fmt(e.dash_mpg)+" · Difference "+(e.difference_mpg>=0?"+":"")+fmt(e.difference_mpg)+" mpg. Saved.";
 });
 // Live "This drive" box: saves your dash mpg next to the app's, never changes the app.
 $("dashLiveBtn").addEventListener("click",()=>{
@@ -1459,6 +1462,59 @@ function updateSaveBtn(){
   b.disabled = !(db&&uid&&state.result&&!state.isSample&&state.result.km>0.2);
   b.title = state.isSample ? "Load your own log to save it" : "";
 }
+function dashFor(h){
+  if(h.dashMpg!=null) return h.dashMpg;
+  let L=[]; try{ L=JSON.parse(localStorage.getItem("nfc-dash-log")||"[]"); }catch(e){}
+  const end=(h.savedAt||0)+30*60000, start=(h.savedAt||0)-(h.minutes||0)*60000-60000;
+  const st=x=>(x.savedAt||0)-(x.minutes||0)*60000;
+  // an entry belongs to the drive that started most recently before it
+  const m=L.filter(e=>e.at>=start && e.at<=end && isFinite(e.dash_mpg) && !history.some(x=>x!==h && st(x)>st(h) && st(x)<=e.at));
+  return m.length? m[m.length-1].dash_mpg : null;
+}
+const median=a=>{ const v=a.filter(x=>x!=null&&isFinite(x)).sort((x,y)=>x-y); return v.length? v[Math.floor(v.length/2)] : null; };
+function tripInsights(h, all, dm){
+  const out=[], mpg=U.econNum(h.l100), others=all.filter(x=>x!==h);
+  const med=k=>median(others.map(x=>x[k]));
+  if(dm!=null && isFinite(mpg)){
+    const pc=Math.round((dm/mpg-1)*100);
+    if(Math.abs(pc)>=15){
+      const r=[];
+      if(h.km<5) r.push("short trip");
+      if(h.warmMin==null || h.warmMin>(h.minutes||0)*0.6) r.push("cold engine");
+      if(h.idleMin>(h.minutes||0)*0.25) r.push("idling");
+      if(h.fuelSource && !/rate/i.test(h.fuelSource)) r.push("app estimate");
+      out.push("Dash "+(pc>0?"+":"\u2212")+Math.abs(pc)+"%: "+r.join(", ")+".");
+    }
+  }
+  if(others.length>=2 && isFinite(mpg)){
+    const mm=median(others.map(x=>U.econNum(x.l100)));
+    if(mm && Math.abs(mpg-mm)/mm>0.15){
+      const better=mpg>mm, r=[];
+      const cmp=(k,txt,hi)=>{ const m=med(k); if(m!=null && h[k]!=null && Math.abs(h[k]-m)>Math.max(0.2*Math.abs(m),0.5)){ if((h[k]>m)===hi) r.push(txt); } };
+      if(better){ cmp("avgKmh","steadier, faster driving",true); cmp("idleMin","less idling",false); cmp("km","a longer trip",true); cmp("maxC","a warmer engine",true); cmp("lugMin","less labouring in high gears",false); }
+      else { cmp("idleMin","more idling",true); cmp("km","a shorter trip",false); cmp("maxC","a colder engine",false); cmp("stops","more stopping",true); cmp("lugMin","more labouring in high gears",true); cmp("hiRpmMin","more high revs",true); cmp("elevClimb","more hills",true); }
+      out.push((better?"Better":"Worse")+" than usual ("+fmt(mm,1)+")"+(r.length?": "+r.join(", ")+".":"."));
+    }
+  }
+  if(h.maxC!=null && h.maxC<85) out.push("Engine max "+Math.round(h.maxC)+"\u00b0C (should be 90+).");
+  return out;
+}
+function renderAllInsights(list){
+  const box=$("allInsightsBody"); if(!box) return; box.replaceChildren();
+  const ok=list.filter(h=>isFinite(h.l100));
+  if(ok.length<2){ box.append(el("p","muted small","Needs a few more drives.")); return; }
+  const mp=h=>U.econNum(h.l100), pts=[];
+  const avg=a=>a.reduce((x,y)=>x+y,0)/a.length;
+  const split=(test,yes,no)=>{ const a=ok.filter(test), b=ok.filter(h=>!test(h)); if(a.length&&b.length){ const d=avg(a.map(mp))-avg(b.map(mp)); if(Math.abs(d)>=2) pts.push(yes+" average "+fmt(avg(a.map(mp)),1)+" mpg vs "+fmt(avg(b.map(mp)),1)+" "+no+"."); } };
+  split(h=>h.km>=8,"Trips over 5 miles","for shorter ones");
+  split(h=>h.maxC!=null&&h.maxC>=75,"Drives where the engine got past 75\u00b0C","when it stayed colder");
+  split(h=>h.idleMin!=null&&h.minutes&&h.idleMin/h.minutes<0.15,"Drives with little idling","with lots");
+  const hot=ok.filter(h=>h.maxC!=null); if(hot.length){ const mx=Math.max(...hot.map(h=>h.maxC)); if(mx<85) pts.push("The engine has never gone above "+Math.round(mx)+"\u00b0C. It should reach 90+. Likely the thermostat."); }
+  const dd=ok.map(h=>({h,d:dashFor(h)})).filter(x=>x.d!=null);
+  if(dd.length){ const pc=avg(dd.map(x=>(x.d/mp(x.h)-1)*100)); pts.push("Your dash reads "+Math.abs(Math.round(pc))+"% "+(pc>=0?"higher":"lower")+" than the app on average ("+dd.length+" drive"+(dd.length>1?"s":"")+")."); }
+  if(!pts.length) pts.push("Nothing stands out yet.");
+  const ul=el("ul","why"); pts.forEach(t=>ul.append(el("li",null,t))); box.append(ul);
+}
 function renderHistory(){
   const box=$("tripCards"); box.replaceChildren();
   const expA=U.toL100(parseFloat($("expected").value))||8.5;
@@ -1469,18 +1525,24 @@ function renderHistory(){
   $("histChartBox").classList.remove("hidden");
   const startOf=h=>(h.savedAt||0)-(h.minutes||0)*60000;
   const sorted=[...history].sort((a,b)=>startOf(b)-startOf(a));   // newest drive at the top
+  renderAllInsights(sorted);
   for(const h of sorted){
     const start=new Date((h.savedAt||Date.now())-(h.minutes||0)*60000);
     const cls=!isFinite(h.l100)?"":(h.l100>expA+0.3?" thirsty":(h.l100<=expA?" good":""));
     const c=el("article","trip"+cls);
     c.append(el("div","date",start.toLocaleDateString("en-GB",Object.assign({weekday:"short",day:"numeric",month:"short"}, start.getFullYear()!==new Date().getFullYear()?{year:"numeric"}:{}))));
-    c.append(el("div","time","Set off "+start.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})+" · "+fmt(h.minutes,0)+" min · "+U.econ(h.l100)+" "+U.econUnit+" · "+U.dist(h.km)+" "+U.distUnit));
+    const dm=dashFor(h);
+    const line=el("div","time"); line.append("Set off "+start.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})+" · "+fmt(h.minutes,0)+" min · "+U.dist(h.km)+" "+U.distUnit+" · ");
+    const ga=el("b",null,U.econ(h.l100)); ga.style.color="var(--good)"; line.append(ga);
+    if(dm!=null){ const gd=el("b",null,fmt(dm,1)); gd.style.color="var(--bad)"; line.append(" ", gd); }
+    line.append(" "+U.econUnit); c.append(line);
     // everything else stays folded away until "More" is tapped
     const more=el("details","more"); more.append(el("summary",null,"More"));
     const mb=el("div","morebody"); more.append(mb);
     const note=el("input","note"); note.type="text"; note.maxLength=120; note.value=h.note||""; note.placeholder="What journey was this? e.g. Home to the yard"; note.setAttribute("aria-label","What journey this was");
     note.addEventListener("change",async()=>{ try{ await db.collection("data/users/"+uid).doc(h.id).update({note:note.value.trim()}); }catch(e){ $("histNote").textContent="Couldn't save the journey name. Try again."; } });
     mb.append(note);
+    const why=tripInsights(h, sorted, dm); if(why.length){ const ul=el("ul","why"); why.forEach(t=>ul.append(el("li",null,t))); mb.append(ul); }
     const st=el("div","stats");
     const stat=(v,u)=>{ const s=el("span"); s.append(el("b",null,v)," "+u); return s; };
     st.append(stat(fmt(h.idleMin,0),"min idling"), stat(fmt(h.extraL,2),"L extra fuel"));
@@ -1503,7 +1565,8 @@ function renderHistory(){
     c.append(more); box.append(c);
   }
   if(typeof Chart==="undefined") return;
-  const rows=[...history].sort((a,b)=>(b.savedAt||0)-(a.savedAt||0));   // newest at the top const ink=css("--muted"), grid=css("--line"), blue=css("--blue"), bad=css("--bad");
+  const rows=[...history].sort((a,b)=>(b.savedAt||0)-(a.savedAt||0));
+  const ink=css("--muted"), grid=css("--line"), blue=css("--blue"), bad=css("--bad");
   const exp=U.toL100(parseFloat($("expected").value))||8.5;
   const o=baseOpts(null); o.parsing=true; o.plugins.legend.display=false;
   o.indexAxis="y";
@@ -1575,6 +1638,7 @@ async function showReadings(h, body){
   body.replaceChildren(sum, full);
 }
 async function openTrip(h){
+  state.openTrip=h;
   setView("trips");
   let shown=false;
   if(h.csvPath && live.desktop && live.desktop.fs){
@@ -2563,7 +2627,7 @@ $("scanSend").addEventListener("click",async()=>{
 showScan();
 
 /* ---------- keep the app up to date by itself ---------- */
-const APP_VERSION="2026-12-29c";
+const APP_VERSION="2026-12-29d";
 async function checkForUpdate(){
   if(location.protocol!=="https:" || live.drive) return;   // never reload in the middle of a drive
   try{ const r=await fetch("index.html?v="+Date.now(),{cache:"no-store"}); if(!r.ok) return;
