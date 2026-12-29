@@ -160,6 +160,11 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
 .trip{border:1px solid var(--line);border-left:6px solid var(--blue);border-radius:10px;padding:14px;display:grid;gap:8px;background:var(--panel)}
 .trip.good{border-left-color:var(--good)}.trip.thirsty{border-left-color:var(--bad)}
 .trip .date{font-family:var(--display);font-size:2.1rem;font-weight:700;line-height:1.05}
+.trip .readings summary{cursor:pointer;font-weight:600;padding:4px 0}
+.rtab{border-collapse:collapse;font-size:12px;font-family:var(--mono);width:100%}
+.rtab th,.rtab td{padding:3px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+.rtab th:first-child,.rtab td:first-child{text-align:left}
+.rscroll{overflow:auto;max-height:50vh;margin-top:6px}
 .trip .time{font-size:1.05rem;color:var(--muted)}
 .trip input.note{width:100%;font-size:1.05rem}
 .trip .stats{display:flex;flex-wrap:wrap;gap:4px 18px;color:var(--muted)}
@@ -206,7 +211,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
   <header class="top">
     <div class="lead">
       <h1>Navara Fuel Coach</h1>
-      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 29 Dec, 11:55 am</p>
+      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 29 Dec, 12:10 pm</p>
     </div>
   </header>
 
@@ -1461,7 +1466,9 @@ function renderHistory(){
     $("histChartBox").classList.add("hidden"); return;
   }
   $("histChartBox").classList.remove("hidden");
-  for(const h of history){
+  const startOf=h=>(h.savedAt||0)-(h.minutes||0)*60000;
+  const sorted=[...history].sort((a,b)=>startOf(b)-startOf(a));   // newest drive at the top
+  for(const h of sorted){
     const start=new Date((h.savedAt||Date.now())-(h.minutes||0)*60000);
     const cls=!isFinite(h.l100)?"":(h.l100>expA+0.3?" thirsty":(h.l100<=expA?" good":""));
     const c=el("article","trip"+cls);
@@ -1483,14 +1490,21 @@ function renderHistory(){
     del.addEventListener("click",async()=>{
       if(!armed){ armed=true; del.textContent="Tap again to remove"; setTimeout(()=>{ armed=false; del.textContent="Remove"; },4000); return; }
       del.disabled=true; try{ await db.collection("data/users/"+uid).doc(h.id).delete(); if(h.cloud) seriesRef(h.id).delete().catch(()=>{}); }catch(e){ del.disabled=false; $("histNote").textContent="Couldn't remove that drive. Try again."; } });
-    row.append(del); c.append(row); box.append(c);
+    row.append(del); c.append(row);
+    const dd=el("details","readings"); dd.append(el("summary",null,"See the readings"));
+    const body=el("div","rbody"); body.textContent="Opening\u2026"; dd.append(body);
+    dd.addEventListener("toggle",()=>{ if(dd.open && !dd.dataset.done){ dd.dataset.done=1; showReadings(h, body); } });
+    c.append(dd); box.append(c);
   }
   if(typeof Chart==="undefined") return;
-  const rows=[...history].reverse(); const ink=css("--muted"), grid=css("--line"), blue=css("--blue"), bad=css("--bad");
+  const rows=[...history].sort((a,b)=>(b.savedAt||0)-(a.savedAt||0));   // newest at the top const ink=css("--muted"), grid=css("--line"), blue=css("--blue"), bad=css("--bad");
   const exp=U.toL100(parseFloat($("expected").value))||8.5;
   const o=baseOpts(null); o.parsing=true; o.plugins.legend.display=false;
-  o.scales={x:{ticks:{color:ink},grid:{display:false}},y:{title:{display:true,text:U.econUnit,color:ink},ticks:{color:ink},grid:{color:grid},beginAtZero:true}};
-  mk("cHist",{type:"bar",data:{labels:rows.map(h=>(h.date||"").slice(0,10)),datasets:[{data:rows.map(h=>{ const v=U.econNum(h.l100); return isFinite(v)?+v.toFixed(1):null; }),backgroundColor:rows.map(h=>alpha(h.l100>exp+1?bad:blue,.8)),borderRadius:4}]},options:o});
+  o.indexAxis="y";
+  o.scales={y:{ticks:{color:ink},grid:{display:false}},x:{title:{display:true,text:U.econUnit,color:ink},ticks:{color:ink},grid:{color:grid},beginAtZero:true}};
+  const dlab=h=>{ const d=new Date((h.savedAt||0)-(h.minutes||0)*60000); return d.toLocaleDateString("en-GB",{day:"numeric",month:"short"})+" "+d.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"}); };
+  const hc=document.getElementById("cHist"); if(hc && hc.parentElement) hc.parentElement.style.height=Math.max(220, rows.length*28+60)+"px";
+  mk("cHist",{type:"bar",data:{labels:rows.map(dlab),datasets:[{data:rows.map(h=>{ const v=U.econNum(h.l100); return isFinite(v)?+v.toFixed(1):null; }),backgroundColor:rows.map(h=>alpha(h.l100>exp+1?bad:blue,.8)),borderRadius:4}]},options:o});
 }
 async function saveTrip(extra){
   const R=state.result; if(!R||!db||!uid) return null;
@@ -1530,6 +1544,29 @@ async function syncOldDrives(){
     if(h.cloud || !h.csvPath) continue;
     try{ const txt=await live.desktop.fs.readFile(h.csvPath,"utf8"); await saveSeries(h.id, toSeries(txt)); }catch(e){}
   }
+}
+async function tripSeries(h){
+  if(h.csvPath && live.desktop && live.desktop.fs){ try{ return toSeries(await live.desktop.fs.readFile(h.csvPath,"utf8")); }catch(e){} }
+  if(h.cloud && db){ try{ const d=await snapData(seriesRef(h.id)); if(d&&d.csv) return toSeries(d.csv); }catch(e){} }
+  return null;
+}
+async function showReadings(h, body){
+  const s=await tripSeries(h);
+  if(!s || !s.t || !s.t.length){ body.textContent="No readings saved for this drive."; return; }
+  const keys=KEYS.filter(k=>!["lat","lon"].includes(k) && s[k] && s[k].some(v=>isFinite(v)));
+  const nm=k=>COLS[k]||k;
+  // summary: low, average, high for every reading
+  const sum=el("table","rtab"); const hd=el("tr"); ["Reading","Low","Avg","High"].forEach(x=>hd.append(el("th",null,x))); sum.append(hd);
+  for(const k of keys){ const v=s[k].filter(x=>isFinite(x)); if(!v.length) continue;
+    const tr=el("tr"); const r=x=>fmt(x, (x!==0 && Math.abs(x)<10)?1:0);
+    tr.append(el("td",null,nm(k)), el("td",null,r(Math.min(...v))), el("td",null,r(v.reduce((a,b)=>a+b,0)/v.length)), el("td",null,r(Math.max(...v)))); sum.append(tr); }
+  // every reading, one row each 10 seconds
+  const full=el("details"); full.append(el("summary",null,"Every reading (every 10 seconds)"));
+  const wrap=el("div","rscroll"); const t=el("table","rtab"); const h2=el("tr"); h2.append(el("th",null,"Min")); keys.forEach(k=>h2.append(el("th",null,nm(k)))); t.append(h2);
+  let last=-1e9; for(let i=0;i<s.t.length;i++){ if(s.t[i]-last<10) continue; last=s.t[i];
+    const tr=el("tr"); tr.append(el("td",null,(s.t[i]/60).toFixed(1))); keys.forEach(k=>tr.append(el("td",null,isFinite(s[k][i])?fmt(s[k][i],Math.abs(s[k][i])<10?2:0):""))); t.append(tr); }
+  wrap.append(t); full.append(wrap);
+  body.replaceChildren(sum, full);
 }
 async function openTrip(h){
   setView("trips");
@@ -2520,7 +2557,7 @@ $("scanSend").addEventListener("click",async()=>{
 showScan();
 
 /* ---------- keep the app up to date by itself ---------- */
-const APP_VERSION="2026-12-29a";
+const APP_VERSION="2026-12-29b";
 async function checkForUpdate(){
   if(location.protocol!=="https:" || live.drive) return;   // never reload in the middle of a drive
   try{ const r=await fetch("index.html?v="+Date.now(),{cache:"no-store"}); if(!r.ok) return;
