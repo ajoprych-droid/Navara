@@ -206,7 +206,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
   <header class="top">
     <div class="lead">
       <h1>Navara Fuel Coach</h1>
-      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 27 Dec, 1:25 pm</p>
+      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 29 Dec, 11:55 am</p>
     </div>
   </header>
 
@@ -1907,11 +1907,13 @@ async function pOpen(){
   const withT=(pr,ms)=>Promise.race([pr,new Promise((_,rej)=>setTimeout(()=>rej(new Error("timed out after "+ms/1000+" s")),ms))]);
   let server=null;
   if(phone.dev.watchAdvertisements && !phone.dev.gatt.connected){
+    phone.watchAb=new AbortController();
     plog("Listening for "+(phone.dev.name||"the reader")+"…");
     const heard=await new Promise(res=>{ let done=false; const fin=v=>{ if(!done){ done=true; try{ phone.dev.removeEventListener("advertisementreceived",on); }catch(e){} res(v); } };
       const on=()=>fin(true); phone.dev.addEventListener("advertisementreceived",on);
-      try{ phone.dev.watchAdvertisements().catch(()=>fin(null)); }catch(e){ fin(null); } setTimeout(()=>fin(false),3000); });
-    try{ if(phone.dev.watchingAdvertisements && phone.dev.unwatchAdvertisements) phone.dev.unwatchAdvertisements(); }catch(e){}
+      try{ phone.dev.watchAdvertisements({signal:phone.watchAb.signal}).catch(()=>fin(null)); }catch(e){ fin(null); } setTimeout(()=>fin(false),3000); });
+    // Stop listening before linking: Android scanning and linking at the same time makes links hang.
+    try{ phone.watchAb.abort(); }catch(e){} await sleep(250);
     plog(heard===true?"Reader is in range":heard===false?"Didn't hear the reader yet":"Can't listen for the reader on this phone");
     // Connecting before the reader is heard fails ("no longer in range") and leaves Android's Bluetooth in a bad state,
     // which then stops 18f0 sending answers. So wait until it's heard (but connect anyway after 4 quiet listens).
@@ -2518,7 +2520,7 @@ $("scanSend").addEventListener("click",async()=>{
 showScan();
 
 /* ---------- keep the app up to date by itself ---------- */
-const APP_VERSION="2026-12-27d";
+const APP_VERSION="2026-12-29a";
 async function checkForUpdate(){
   if(location.protocol!=="https:" || live.drive) return;   // never reload in the middle of a drive
   try{ const r=await fetch("index.html?v="+Date.now(),{cache:"no-store"}); if(!r.ok) return;
