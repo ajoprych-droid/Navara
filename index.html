@@ -214,7 +214,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
   <header class="top">
     <div class="lead">
       <h1>Navara Fuel Coach</h1>
-      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 29 Dec, 12:35 pm</p>
+      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 29 Dec, 12:45 pm</p>
     </div>
   </header>
 
@@ -226,6 +226,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
   </nav>
 
   <section class="panel live" id="live">
+    <button class="primary hidden" id="scanRemind" type="button" style="width:100%;margin-bottom:10px">Reminder: when parked with the engine running, tap here to look for Nissan's hidden data (3 min)</button>
     <div class="bar">
       <div style="display:grid;gap:2px;max-width:62ch">
         <h2>Live from your Navara</h2>
@@ -1761,6 +1762,7 @@ function onRow(row){
   let d=live.drive;
   if(!d && engineOn){
     d=live.drive=newDrive(row.t); d.phone=!!phone.run; $("dashSide").classList.add("hidden"); $("dashLive").value=""; startCsv(d); resetLiveChart(); $("liveSendBtn").classList.toggle("hidden", !!d.sim); $("liveCopyBtn").classList.toggle("hidden", !!d.sim);
+    if(!d.sim && phone.run && !localStorage.getItem("nfc-scan")) $("scanRemind").classList.remove("hidden");
     setChip("Recording drive","on"); setLiveMsg(d.sim?"Playing the example drive at high speed.":"Recording. Just drive; everything saves itself.");
   }
   const lph=estLph(r);
@@ -2603,7 +2605,7 @@ async function runScan(){
     }
   } finally { try{ await pSend("ATSH7DF",1500); }catch(e){} }
   const res={at:Date.now(), seconds:Math.round((Date.now()-t0)/1000), asked:ids.length, found};
-  try{ localStorage.setItem("nfc-scan",JSON.stringify(res)); }catch(e){}
+  try{ localStorage.setItem("nfc-scan",JSON.stringify(res)); }catch(e){} $("scanRemind").classList.add("hidden");
   plog("Hidden-data scan done: "+found.length+" answers");
   showScan();
 }
@@ -2613,6 +2615,7 @@ function showScan(){
   scanNote("Last scan "+new Date(r.at).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})+": the engine computer answered "+r.found.length+" of "+r.asked+" questions. Send the results to Claude to turn them into gauges.");
   $("scanSend").classList.toggle("hidden", !r.found.length);
 }
+$("scanRemind").addEventListener("click",()=>{ $("scanRemind").classList.add("hidden"); $("scanBtn").click(); setView("faults"); });
 $("scanBtn").addEventListener("click",()=>{
   if(!phone.run){ scanNote("Connect to your truck on the Home screen first (engine running, parked), then press this again."); return; }
   phone.scanReq=true; scanNote("Starting the scan\u2026");
@@ -2627,7 +2630,7 @@ $("scanSend").addEventListener("click",async()=>{
 showScan();
 
 /* ---------- keep the app up to date by itself ---------- */
-const APP_VERSION="2026-12-29d";
+const APP_VERSION="2026-12-29e";
 async function checkForUpdate(){
   if(location.protocol!=="https:" || live.drive) return;   // never reload in the middle of a drive
   try{ const r=await fetch("index.html?v="+Date.now(),{cache:"no-store"}); if(!r.ok) return;
