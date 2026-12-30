@@ -214,7 +214,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
   <header class="top">
     <div class="lead">
       <h1>Navara Fuel Coach</h1>
-      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 30 Dec, 11:40 am</p>
+      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 30 Dec, 1:00 pm</p>
     </div>
   </header>
 
@@ -560,6 +560,10 @@ const XMULTI={egrCmd2:{n:"EGR valve asked for",u:"%",dp:0}, egrAct:{n:"EGR valve
   boostCmd:{n:"Turbo boost asked for",u:"bar",dp:2,show:v=>Math.max(0,(v-101.3)/100),col:"Turbo boost asked for (kPa abs)"},
   boostAct:{n:"Turbo boost actual",u:"bar",dp:2,show:v=>Math.max(0,(v-101.3)/100),col:"Turbo boost actual (kPa abs)"}};
 const XINFO={}; for(const c in XPID){ const x=XPID[c]; if(x.multi){ for(const k in x.multi) XINFO[k]=Object.assign({code:c},XMULTI[k]); } else XINFO[x.k]={code:c,n:x.n,u:x.u,dp:x.dp}; }
+// Named from Nissan's hidden readings (matched against the standard readings on the 30 Dec drives)
+XINFO.boostH={code:"h2401",n:"Turbo boost",u:"bar",dp:2,col:"Turbo boost from engine computer (bar)"};
+XINFO.boostHCmd={code:"h2402",n:"Turbo boost asked for",u:"bar",dp:2,col:"Turbo boost asked for, engine computer (bar)"};
+XINFO.fuelTemp={code:"h2008",n:"Fuel temperature",u:"\u00b0C",dp:0,col:"Fuel temperature (\u00b0C)"};
 const XKEYS=Object.keys(XINFO);
 const PID_NAMES={"04":"Engine load","05":"Coolant temperature","0B":"Turbo / manifold pressure","0C":"Engine revs","0D":"Speed","0F":"Intake air temperature","10":"Air flow (MAF)","11":"Throttle valve","23":"Fuel rail pressure","24":"Air-fuel sensor","33":"Air pressure (for hills)","5E":"Fuel rate",
   "01":"Check engine light and fault count","21":"Distance with check engine light on","30":"Warm-ups since codes cleared","31":"Distance since codes cleared","1C":"OBD standard","13":"Oxygen sensors fitted","1D":"Oxygen sensors fitted","41":"Self-test status","51":"Fuel type","5F":"Emission standard","1E":"Auxiliary input"};
@@ -2189,9 +2193,17 @@ async function phoneLoop(){
         // every other cycle: 4 of Nissan's hidden readings, straight from the engine computer
         if(got>0 && !phone.noHidden){
           try{ await pSend("ATSH7E0",800);
-            for(let k=0;k<6;k++){ const d=HIDDEN[(phone.hIdx=(phone.hIdx||0)+1)%HIDDEN.length];
+            // boost actual (2401) and asked for (2402) every time; fuel temp (2008) and air pressure (2009) every 10th; plus 3 others in turn
+            const pick=["2401","2402"]; if(cycle%10===0) pick.push("2008","2009");
+            for(let k=0;k<3;k++) pick.push(HIDDEN[(phone.hIdx=(phone.hIdx||0)+1)%HIDDEN.length]);
+            for(const d of pick){
               const r=(await pSend("22"+d,500)).replace(/[^0-9A-F]/gi,"").toUpperCase(), i=r.indexOf("62"+d);
               if(i>=0){ const v=parseInt(r.slice(i+6,i+10),16); if(isFinite(v)) row["h"+d]=v; } }
+            if(isFinite(row.h2009)) phone.baroMb=row.h2009;
+            const bar=mb=>Math.round(Math.max(0,(mb-(phone.baroMb||1013))/1000)*100)/100;   // mbar absolute -> bar above air pressure
+            if(isFinite(row.h2401)) row.boostH=bar(row.h2401);
+            if(isFinite(row.h2402)) row.boostHCmd=bar(row.h2402);
+            if(isFinite(row.h2008)) row.fuelTemp=Math.round((row.h2008-2730))/10;
           }catch(e){ phone.hFail=(phone.hFail||0)+1; if(phone.hFail>5) phone.noHidden=true; }
           finally{ try{ await pSend("ATSH7DF",800); }catch(e){} }
         }
@@ -2546,6 +2558,8 @@ function xScore(k,v,r){
   if(k==="oilTemp") return v>115?0:v>=80?1:v>=60?0.5:0.25;
   if(k==="egrErr") return Math.abs(v)<=10?1:Math.abs(v)<=25?0.5:0;
   if(k==="dpfTemp") return v>650?0.5:1;
+  if(k==="fuelTemp") return v>70?0:v>60?0.5:1;
+  if(k==="boostH" && isFinite(r.boostHCmd) && r.boostHCmd>0.3) return v>=r.boostHCmd-0.15?1:v>=r.boostHCmd-0.3?0.5:0;
   return null;
 }
 function updateMoreGauges(row){
@@ -2666,7 +2680,7 @@ $("scanSend").addEventListener("click",async()=>{
 showScan();
 
 /* ---------- keep the app up to date by itself ---------- */
-const APP_VERSION="2026-12-30b";
+const APP_VERSION="2026-12-30c";
 async function checkForUpdate(){
   if(location.protocol!=="https:" || live.drive) return;   // never reload in the middle of a drive
   try{ const r=await fetch("index.html?v="+Date.now(),{cache:"no-store"}); if(!r.ok) return;
