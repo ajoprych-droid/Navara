@@ -214,7 +214,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
   <header class="top">
     <div class="lead">
       <h1>Navara Fuel Coach</h1>
-      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 29 Dec, 6:20 pm</p>
+      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 30 Dec, 8:40 am</p>
     </div>
   </header>
 
@@ -564,10 +564,15 @@ const XKEYS=Object.keys(XINFO);
 const PID_NAMES={"04":"Engine load","05":"Coolant temperature","0B":"Turbo / manifold pressure","0C":"Engine revs","0D":"Speed","0F":"Intake air temperature","10":"Air flow (MAF)","11":"Throttle valve","23":"Fuel rail pressure","24":"Air-fuel sensor","33":"Air pressure (for hills)","5E":"Fuel rate",
   "01":"Check engine light and fault count","21":"Distance with check engine light on","30":"Warm-ups since codes cleared","31":"Distance since codes cleared","1C":"OBD standard","13":"Oxygen sensors fitted","1D":"Oxygen sensors fitted","41":"Self-test status","51":"Fuel type","5F":"Emission standard","1E":"Auxiliary input"};
 for(const c in XPID) PID_NAMES[c]=XPID[c].n;
-const KEYS=["speed","rpm","coolant","load","throttle","maf","fuel","map","intake","rail","lambda","baro","lat","lon","alt"].concat(XKEYS);
+// Nissan's hidden readings that answered in the 30 Dec scan. Recorded raw during drives so Claude can match each
+// one against the standard readings and work out what it is. Not shown as gauges until they're named.
+const HIDDEN="2001 2002 2003 2004 2005 2007 2008 2009 200B 200C 200D 2012 2021 2022 2023 2024 2037 2039 2050 2057 205F 2061 2062 2063 2064 2065 2066 2067 2068 2069 206A 206B 20C7 2113 211B 2162 2163 2167 2179 219B 2401 2402 2403 2404 2405 2406 2408 2409 240B 240D 2410 2412 2413 2417 2421 2424 2425 2426 2427 2428 2429 242A 242C 242E 2432 2438 2439 243B 243F 2441 2442 2446 2447 2448 244D 246E 2475 247F 2488 2489 2497 24A5 24A6 24A7 24BA 24BD 24C6 24C7 24CA 24CF 24D5 24D6 24E1 24E2 24F2 24F3 24FA 24FB".split(" ");
+const HKEYS=HIDDEN.map(d=>"h"+d);
+const KEYS=["speed","rpm","coolant","load","throttle","maf","fuel","map","intake","rail","lambda","baro","lat","lon","alt"].concat(XKEYS).concat(HKEYS);
 const DIG={lat:6,lon:6};
 const COLS={speed:"Speed (km/h)",rpm:"Engine RPM",coolant:"Coolant (C)",load:"Engine load (%)",throttle:"Throttle (%)",maf:"MAF (g/s)",fuel:"Fuel rate (L/h)",map:"Manifold pressure MAP (kPa)",intake:"Intake air temp (C)",rail:"Fuel rail pressure (MPa)",lambda:"Lambda",baro:"Barometric pressure (kPa)",lat:"Latitude",lon:"Longitude",alt:"Altitude (m)"};
 for(const k of XKEYS) COLS[k]=XINFO[k].col||(XINFO[k].n+" ("+XINFO[k].u+")");
+for(const d of HIDDEN) COLS["h"+d]="Hidden 22"+d;
 function emptySeries(){ const o={t:[]}; KEYS.forEach(k=>o[k]=[]); return o; }
 const MATCH = {
   baro:    h => /baro|atmospheric/i.test(h),
@@ -651,7 +656,7 @@ function toSeries(text){
     alt: findCol(lower,"alt")
   };
   if(idx.time<0) idx.time = lower.findIndex(h=>/time/.test(h));
-  for(const k of XKEYS) if(!(k in idx)) idx[k]=lower.indexOf(COLS[k].toLowerCase());
+  for(const k of XKEYS.concat(HKEYS)) if(!(k in idx)) idx[k]=lower.indexOf(COLS[k].toLowerCase());
   const out=emptySeries();
   const last={};
   let dayAdd=0, prevT=null;
@@ -2181,6 +2186,15 @@ async function phoneLoop(){
           if(x && q.bytes.length>=(x.min||2)){ if(x.multi){ for(const k in x.multi){ const v=x.multi[k](q.bytes); if(isFinite(v)) row[k]=Math.round(v*1000)/1000; } } else { const v=x.d(q.bytes); if(isFinite(v)) row[x.k]=Math.round(v*1000)/1000; } }
           else (row.raw=row.raw||{})[c]=q.bytes.map(n=>n.toString(16).toUpperCase().padStart(2,"0")).join(" ");
         }
+        // every other cycle: 4 of Nissan's hidden readings, straight from the engine computer
+        if(got>0 && cycle%2===1 && !phone.noHidden){
+          try{ await pSend("ATSH7E0",800);
+            for(let k=0;k<4;k++){ const d=HIDDEN[(phone.hIdx=(phone.hIdx||0)+1)%HIDDEN.length];
+              const r=(await pSend("22"+d,500)).replace(/[^0-9A-F]/gi,"").toUpperCase(), i=r.indexOf("62"+d);
+              if(i>=0){ const v=parseInt(r.slice(i+6,i+10),16); if(isFinite(v)) row["h"+d]=v; } }
+          }catch(e){ phone.hFail=(phone.hFail||0)+1; if(phone.hFail>5) phone.noHidden=true; }
+          finally{ try{ await pSend("ATSH7DF",800); }catch(e){} }
+        }
         if(got===0){ fails++; if(phone.gone) throw new Error("Reader disconnected"); if(fails>=3){ pEmit({type:"status",state:"no_ecu",msg:"The engine isn't answering. It's probably switched off."}); await sleep(2000); } if(fails>=20) throw new Error("No answer for a while"); }
         else { if(fails>0||cycle===0) plog("Getting readings ("+got+" values)"); fails=0; const G=phone.geo; if(G && Date.now()-G.at<15000){ row.lat=G.lat; row.lon=G.lon; if(G.alt!=null) row.alt=G.alt; } pEmit(row); }
         cycle++;
@@ -2555,6 +2569,8 @@ function extraStats(s){
     let mn=Infinity,mx=-Infinity,sum=0; for(const v of a){ if(v<mn) mn=v; if(v>mx) mx=v; sum+=v; }
     const info=XINFO[k], f=info.show||(x=>x), r=x=>+(+f(x)).toFixed(Math.max(info.dp,1));
     out[info.n+" ("+info.u+")"]={min:r(mn), avg:r(sum/a.length), max:r(mx), readings:a.length}; }
+  for(const k of HKEYS){ const a=(s[k]||[]).filter(v=>isFinite(v)); if(a.length<2) continue;
+    out[COLS[k]+" (raw)"]={min:Math.min(...a), avg:Math.round(a.reduce((x,y)=>x+y,0)/a.length), max:Math.max(...a), readings:a.length}; }
   return out;
 }
 
@@ -2650,7 +2666,7 @@ $("scanSend").addEventListener("click",async()=>{
 showScan();
 
 /* ---------- keep the app up to date by itself ---------- */
-const APP_VERSION="2026-12-29g";
+const APP_VERSION="2026-12-30a";
 async function checkForUpdate(){
   if(location.protocol!=="https:" || live.drive) return;   // never reload in the middle of a drive
   try{ const r=await fetch("index.html?v="+Date.now(),{cache:"no-store"}); if(!r.ok) return;
