@@ -214,7 +214,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
   <header class="top">
     <div class="lead">
       <h1>Navara Fuel Coach</h1>
-      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 30 Dec, 1:00 pm</p>
+      <p class="small" id="verStamp" style="color:var(--accent);font-weight:600">Phone version · 30 Dec, 1:10 pm</p>
     </div>
   </header>
 
@@ -394,7 +394,7 @@ body[data-view="archive"] .wrap > :not(.tabs):not(#archive){display:none !import
   <section class="panel" id="faults" style="display:grid;gap:12px">
     <h2>Fault codes</h2>
     <p class="muted small" id="faultLast">No check yet. The app reads the fault codes each time it connects to your truck, and every 10 minutes while you drive.</p>
-    <div class="row"><button class="primary" id="faultSend" type="button">Send fault codes to Claude</button><button id="faultReadNow" type="button">Read codes now</button><button id="faultClear" type="button">Clear this list</button></div>
+    <div class="row"><button class="primary" id="faultSend" type="button">Send fault codes to Claude</button><button id="faultReadNow" type="button">Read codes now</button><button id="faultClear" type="button">Clear this list</button><button id="faultClearTruck" type="button">Clear codes in the truck</button></div>
     <p class="small muted">Every code the truck has reported is kept here: stored codes (confirmed faults), pending codes (noticed but not yet confirmed) and permanent ones. Clearing this list only clears it in the app, never anything in the truck.</p>
     <div id="faultList"></div>
     <h2 style="margin-top:10px">Nissan's hidden data</h2>
@@ -561,7 +561,7 @@ const XMULTI={egrCmd2:{n:"EGR valve asked for",u:"%",dp:0}, egrAct:{n:"EGR valve
   boostAct:{n:"Turbo boost actual",u:"bar",dp:2,show:v=>Math.max(0,(v-101.3)/100),col:"Turbo boost actual (kPa abs)"}};
 const XINFO={}; for(const c in XPID){ const x=XPID[c]; if(x.multi){ for(const k in x.multi) XINFO[k]=Object.assign({code:c},XMULTI[k]); } else XINFO[x.k]={code:c,n:x.n,u:x.u,dp:x.dp}; }
 // Named from Nissan's hidden readings (matched against the standard readings on the 30 Dec drives)
-XINFO.boostH={code:"h2401",n:"Turbo boost",u:"bar",dp:2,col:"Turbo boost from engine computer (bar)"};
+XINFO.boostH={code:"h2401",n:"Turbo boost actual",u:"bar",dp:2,col:"Turbo boost from engine computer (bar)"};
 XINFO.boostHCmd={code:"h2402",n:"Turbo boost asked for",u:"bar",dp:2,col:"Turbo boost asked for, engine computer (bar)"};
 XINFO.fuelTemp={code:"h2008",n:"Fuel temperature",u:"\u00b0C",dp:0,col:"Fuel temperature (\u00b0C)"};
 const XKEYS=Object.keys(XINFO);
@@ -2179,6 +2179,12 @@ async function phoneLoop(){
       let cycle=0, fails=0;
       while(alive()){
         if(phone.healthReq){ phone.healthReq=false; try{ await pHealth(sup); }catch(e){} }
+        if(phone.clearReq){ phone.clearReq=false;   // OBD mode 04: clears stored and pending codes in the engine computer
+          try{ const r=(await pSend("04",5000)).replace(/\s+/g,"").toUpperCase();
+            const ok=r.includes("44"); plog(ok?"Fault codes cleared in the truck":"Truck didn't clear codes: "+r.slice(0,40));
+            $("faultLast").textContent= ok ? "Cleared in the truck. If a fault is real, its code will come back after a drive or two." : "The truck didn't accept it ("+(r.slice(0,30)||"no answer")+"). Try with the engine off and the key on.";
+            if(ok){ try{ localStorage.removeItem("nfc-faults"); }catch(e){} if(typeof renderFaults==="function") renderFaults(); await sleep(1500); try{ await pHealth(sup); }catch(e){} $("faultLast").textContent="Cleared in the truck. If a fault is real, its code will come back after a drive or two. "+$("faultLast").textContent; }
+          }catch(e){ $("faultLast").textContent="Couldn't clear: "+(e&&e.message||e); } }
         if(phone.scanReq){ phone.scanReq=false; try{ await runScan(); }catch(e){ scanNote("The scan stopped: "+(e&&e.message||e)); } }
         if(cycle>0 && cycle%600===0){ try{ await pHealth(sup); }catch(e){} }
         const row={type:"data", t:Date.now()/1000}; const ex=[];
@@ -2631,6 +2637,10 @@ $("faultSend").addEventListener("click",async()=>{
     "For each one: what does it mean, how serious is it, could it affect fuel use, and what should I check or ask a mechanic to look at?\n\n"+JSON.stringify({fault_codes:list, last_check:lastCheck()});
   const ok=await shareOut("Navara fault codes", text, null); if(!ok) $("faultLast").textContent+=" Couldn't share from this phone.";
 });
+{ let armed2=false; $("faultClearTruck").addEventListener("click",()=>{
+  if(!phone.run){ $("faultLast").textContent="Connect to your truck on the Home screen first."; return; }
+  if(!armed2){ armed2=true; $("faultClearTruck").textContent="Tap again to clear in the truck"; setTimeout(()=>{ armed2=false; $("faultClearTruck").textContent="Clear codes in the truck"; },4000); return; }
+  armed2=false; $("faultClearTruck").textContent="Clear codes in the truck"; phone.clearReq=true; $("faultLast").textContent="Clearing\u2026"; }); }
 $("faultReadNow").addEventListener("click",()=>{ if(!phone.run){ $("faultLast").textContent="Connect to your truck on the Home screen first, then press Read codes now."; return; } phone.healthReq=true; $("faultLast").textContent="Reading the fault codes\u2026"; });
 { let armed=false; $("faultClear").addEventListener("click",()=>{ if(!armed){ armed=true; $("faultClear").textContent="Tap again to clear"; setTimeout(()=>{ armed=false; $("faultClear").textContent="Clear this list"; },4000); return; }
   try{ localStorage.removeItem("nfc-faults"); }catch(e){} armed=false; $("faultClear").textContent="Clear this list"; renderFaults(); }); }
@@ -2680,7 +2690,7 @@ $("scanSend").addEventListener("click",async()=>{
 showScan();
 
 /* ---------- keep the app up to date by itself ---------- */
-const APP_VERSION="2026-12-30c";
+const APP_VERSION="2026-12-30d";
 async function checkForUpdate(){
   if(location.protocol!=="https:" || live.drive) return;   // never reload in the middle of a drive
   try{ const r=await fetch("index.html?v="+Date.now(),{cache:"no-store"}); if(!r.ok) return;
